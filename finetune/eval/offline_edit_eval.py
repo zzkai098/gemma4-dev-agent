@@ -90,7 +90,8 @@ def main() -> None:
             for t in temps:
                 outs = llm.generate(prompts, SamplingParams(temperature=t, max_tokens=max_tok, stop=stop,
                                                             include_stop_str_in_output=True, seed=0,
-                                                            skip_special_tokens=False)   # <|"|>、<tool_call|> 是特殊标记，默认会被去掉 → 停不下来、解析不到, lora_request=lora)
+                                                            skip_special_tokens=False), lora_request=lora)
+                # skip_special_tokens=False：<|"|>、<tool_call|> 是特殊标记，默认会被去掉 → 停不下来、解析不到
                 agg = collections.defaultdict(float)
                 for it, o in zip(items, outs):
                     g = o.outputs[0].text
