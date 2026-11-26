@@ -72,6 +72,11 @@ def strip_msg(m: dict, no_thinking: bool) -> dict:
     return m
 
 
+def strip_graph_section(user: str) -> str:
+    a, b = user.find("## Code Intelligence Tools"), user.find("## Workspace Layout")
+    return user[:a] + user[b:] if 0 <= a < b else user
+
+
 def compress(prompt: list[dict], keys: list[str], max_chars: int, max_tool_chars: int) -> tuple[list[dict], dict]:
     head, rest = prompt[:2], prompt[2:]
     info = {"orig_chars": sum(size(m) for m in prompt), "pinned": 0, "digested_steps": 0, "dropped_steps": 0}
@@ -202,6 +207,12 @@ def main() -> None:
             prompt = [strip_msg(m, a.no_thinking) for m in r["prompt"]]
             if system is not None:
                 prompt[0] = {"role": "system", "content": system}
+            # 部署（a15/a16）没有图工具时 harness 不会生成这一节（a10 的 20 条日志核实）；采集时用的 a04 有图工具
+            graph = ("search_similar_code", "get_code_neighbors", "get_code_subgraph")
+            if any(c["function"]["name"] in graph for m in prompt for c in (m.get("tool_calls") or [])):
+                stats["skip graph-tool history"] += 1
+                continue
+            prompt[1] = dict(prompt[1], content=strip_graph_section(prompt[1]["content"]))
             prompt, info = compress(prompt, key_texts(r), a.max_prompt_chars, a.max_tool_chars)
             chosen = [strip_msg(m, True) for m in r["chosen"]]
             rejected = [strip_msg(m, True) for m in r["rejected"]]

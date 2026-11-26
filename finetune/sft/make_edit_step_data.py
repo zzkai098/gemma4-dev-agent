@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import random
 import re
@@ -31,6 +32,7 @@ TEST_RE = re.compile(r"(^|/)(tests?|testing)/|(^|/)test_[^/]*\.py$|_test\.py$|(^
 SKIP_RE = re.compile(r"(^|/)(examples?|docs?|doc_src|scripts|benchmarks?|bench|tools|ci)/|(^|/)(setup|noxfile|tasks|_version|version)\.py$")
 MAX_READ_LINES, MAX_READ_CHARS = 150, 10000
 MAX_CHANGED, MAX_NEW_LINES = 10, 12   # 改动行（+/-）上限、new_string 行数上限
+MAX_SAMPLE_CHARS = 26000   # ≈ 8k token
 
 USER_TMPL = """You are evaluating a software engineering task for repository {repo}.
 
@@ -130,7 +132,9 @@ def build_edit(h: dict, file_lines: list[str]) -> dict | None:
         seg = h["lines"][lo:hi]
         old = "\n".join(x for t, x in seg if t != "+")
         new = "\n".join(x for t, x in seg if t != "-")
-        if old.strip() and text.count(old) == 1 and old.count("\n") + 1 >= min(2, len(old_seq)):
+        olines = old.split("\n")
+        edge_blank = not olines[0].strip() or not olines[-1].strip()   # 首尾是空行的锚点不自然，再往外扩一行
+        if old.strip() and text.count(old) == 1 and len(olines) >= min(2, len(old_seq)) and (not edge_blank or pad == 5):
             old_line0 = start + sum(1 for t, _ in h["lines"][:lo] if t != "+")   # 0-based
             if new.count("\n") + 1 > MAX_NEW_LINES:
                 return None
@@ -172,9 +176,17 @@ def make_sample(row: dict, rng: random.Random, system: str, tools: list) -> dict
     src = raw_file(row["repo"], row["base_commit"], h["path"])
     if src is None:
         return None
+    if "\r" in src:   # CRLF 文件少见，直接跳过
+        return None
     lines = src.split("\n")
     e = build_edit(h, lines)
     if e is None:
+        return None
+    # 改前、改后的整个文件都必须是合法的 Python 3（去掉 py2 仓库和改坏的情况）
+    try:
+        ast.parse(src)
+        ast.parse(src.replace(e["old"], e["new"], 1))
+    except (SyntaxError, ValueError):
         return None
     tree = repo_tree(row["repo"], row["base_commit"])
     if tree is None:
@@ -205,10 +217,137 @@ def make_sample(row: dict, rng: random.Random, system: str, tools: list) -> dict
                                    "end_line": hi, "total_lines": len(lines), "is_truncated": hi < len(lines)})]
     i += rng.randint(1, 3)
     assert e["old"] in content
+    if sum(len(json.dumps(x)) for x in msgs) > MAX_SAMPLE_CHARS:   # 题面特别长的（>约 8k token）不要
+        return None
     msgs.append(tc(i, "edit_file", {"filepath": h["path"], "old_string": e["old"], "new_string": e["new"]}))
     return {"messages": msgs, "tools": tools,
-            "meta": {"instance_id": row["instance_id"], "repo": row["repo"], "path": h["path"],
-                     "old_lines": e["nlines"], "read": [lo, hi], "grep": did_grep}}
+            "meta": {"instance_id": row["instance_id"], "repo": row["repo"], "base_commit": row["base_commit"], "path": h["path"],
+                     "old_lines": e["nlines"], "read": [lo, hi], "grep": did_grep, "type": "a"}, "_src": src}
+
+
+# ---------- b 类：出错后恢复（故意写错的 edit_file → 工具报错 → 照原文重新改对）----------
+ERR_NOT_FOUND = {"status": "error", "error_type": "FileEditError", "error_message":
+                 "Failed to replace: old_string not found. Ensure you're not escaping content incorrectly and check whitespace, indentation, and context."}
+ERR_MISSING = {"error": "Invoking `edit_file()` failed as the following mandatory input parameters are not present:\nold_string\n"
+                        "You could retry calling this tool, but it is IMPORTANT for you to provide all the mandatory parameters."}
+# 错法和权重按我们 854 次真实 "not found" 的归因（docs/10）+ 268 次缺参数 + 97 次不唯一
+CORRUPT_KINDS = [("line_edit", 0.45), ("missing_param", 0.15), ("non_unique", 0.15), ("skip_merge", 0.10), ("indent", 0.10), ("literal_nl", 0.05)]
+
+
+def _mutate_line(line: str, rng: random.Random) -> str | None:
+    """模仿 E4B 凭记忆改写一行：丢词尾 s（QAT 抄写 bug）、换引号、标识符写走样、丢 self.、改空格。"""
+    ops = []
+    if re.search(r"\b[A-Za-z_]\w{2,}s\b", line):
+        ops.append(lambda l: re.sub(r"\b([A-Za-z_]\w{2,})s\b", r"\1", l, count=1))
+    if "'" in line and '"' not in line:
+        ops.append(lambda l: l.replace("'", '"'))
+    if '"' in line and "'" not in line:
+        ops.append(lambda l: l.replace('"', "'"))
+    ids = re.findall(r"\b[a-z_][a-z0-9_]{3,}\b", line)
+    kw = {"self", "return", "import", "from", "lambda", "None", "True", "False", "else", "elif", "while", "with", "async", "await", "raise", "pass", "class"}
+    ids = [x for x in ids if x not in kw]
+    if ids:
+        w = rng.choice(ids)
+        alt = rng.choice([w + "s", w[:-1], w.replace("_", "") if "_" in w else w + "_value", w[:-2] if len(w) > 5 else w + "s"])
+        ops.append(lambda l, w=w, alt=alt: re.sub(rf"\b{re.escape(w)}\b", alt, l, count=1))
+    if "self." in line:
+        ops.append(lambda l: l.replace("self.", "", 1))
+    if re.search(r"\S=\S", line) or ", " in line:
+        ops.append(lambda l: re.sub(r"(\S)=(\S)", r"\1 = \2", l, count=1) if re.search(r"\S=\S", l) else l.replace(", ", ",", 1))
+    rng.shuffle(ops)
+    for op in ops:
+        out = op(line)
+        if out != line:
+            return out
+    return None
+
+
+def corrupt(old: str, new: str, src: str, path: str, rng: random.Random):
+    """→ (错误的 edit_file 参数, 工具返回, 错法) 或 None。保证"错的 old_string"确实不能成功替换。"""
+    kinds, w = zip(*CORRUPT_KINDS)
+    order = rng.choices(kinds, weights=w, k=1) + [k for k in kinds]   # 抽中的先试，不行再按顺序退
+    lines = old.split("\n")
+    for kind in order:
+        bad = None
+        if kind == "missing_param":
+            return {"filepath": path, "new_string": new}, ERR_MISSING, kind
+        if kind == "non_unique":
+            cands = [l for l in lines if l.strip() and len(l.strip()) > 3 and src.count(l) >= 2]
+            if cands:
+                l = rng.choice(cands)
+                err = {"status": "error", "error_type": "FileEditError",
+                       "error_message": f"Target string occurs {src.count(l)} times in {path}. Please provide more surrounding context."}
+                nl = new.split("\n")
+                bad_new = next((x for x in nl if x.strip() and x.strip() != l.strip()), new)
+                return {"filepath": path, "old_string": l, "new_string": bad_new}, err, kind
+            continue
+        if kind == "line_edit":
+            idx = [k for k, l in enumerate(lines) if l.strip()]
+            rng.shuffle(idx)
+            for k in idx:
+                m = _mutate_line(lines[k], rng)
+                if m is not None:
+                    bad = "\n".join(lines[:k] + [m] + lines[k + 1:])
+                    break
+        elif kind == "skip_merge" and len(lines) >= 3:
+            k = rng.randrange(1, len(lines) - 1)
+            if rng.random() < 0.5:
+                bad = "\n".join(lines[:k] + lines[k + 1:])                                    # 跳过中间一行
+            else:
+                bad = "\n".join(lines[:k] + [lines[k].rstrip() + " " + lines[k + 1].strip()] + lines[k + 2:])   # 两行并一行
+        elif kind == "indent":
+            idx = [k for k, l in enumerate(lines) if l.strip()]
+            if rng.random() < 0.5 and all(l.startswith("    ") or not l.strip() for l in lines):
+                bad = "\n".join(l[4:] if l.strip() else l for l in lines)                       # 整段少一层缩进
+            elif idx:
+                k = rng.choice(idx)
+                bad = "\n".join(lines[:k] + [("    " + lines[k]) if rng.random() < 0.5 or not lines[k].startswith("  ") else lines[k][2:]] + lines[k + 1:])
+        elif kind == "literal_nl" and len(lines) >= 2:
+            bad = old.replace("\n", "\\n")                                                   # 字面量 \n
+            new = new.replace("\n", "\\n")
+        if bad and bad != old and bad not in src:
+            return {"filepath": path, "old_string": bad, "new_string": new}, ERR_NOT_FOUND, kind
+    return None
+
+
+def to_recovery(s: dict, rng: random.Random) -> dict | None:
+    msgs, target = s["messages"][:-1], s["messages"][-1]
+    a = target["tool_calls"][0]["function"]["arguments"]
+    r = corrupt(a["old_string"], a["new_string"], s["_src"], a["filepath"], rng)
+    if r is None:
+        return None
+    bad_args, err, kind = r
+    i = int(target["tool_calls"][0]["id"].split("_")[1])
+    msgs = msgs + [tc(i, "edit_file", bad_args), tool(i, "edit_file", err)]
+    i += 1
+    if kind != "missing_param" and rng.random() < 0.4:   # 一部分样本报错后先重读同一段，再改
+        rd = [m for m in msgs if m["role"] == "assistant" and m["tool_calls"][0]["function"]["name"] == "read_file"][-1]
+        ra = rd["tool_calls"][0]["function"]["arguments"]
+        prev = json.loads(msgs[msgs.index(rd) + 1]["content"])
+        msgs += [tc(i, "read_file", ra), tool(i, "read_file", prev)]
+        i += 1
+    msgs.append(tc(i, "edit_file", dict(a)))
+    meta = dict(s["meta"], type="b", corrupt=kind, rejected=bad_args)   # rejected 可直接当 DPO 的负例
+    return {"messages": msgs, "tools": s["tools"], "meta": meta, "_src": s["_src"]}
+
+
+# ---------- c 类：E4B 自己真实轨迹里的纠错（prepare_dpo 的 train 部分，只取 chosen）----------
+def load_c(n: int, rng: random.Random) -> list[dict]:
+    rows = [json.loads(l) for l in open(ROOT / "data/dpo/prepared/train.jsonl")]
+    graph = ("search_similar_code", "get_code_neighbors", "get_code_subgraph")
+    rows = [r for r in rows if not any(c["function"]["name"] in graph for m in r["prompt"] for c in (m.get("tool_calls") or []))]
+    fix = [r for r in rows if r["meta"]["kind"] == "fix"]
+    read = [r for r in rows if r["meta"]["kind"] == "read"]
+    rng.shuffle(read)
+    pick = (fix + read[:max(0, n - len(fix))])[:n]
+    out = []
+    for r in pick:
+        if "Code Intelligence Tools" in r["prompt"][1]["content"]:   # 旧版 prepare 没删这一节
+            a_, b_ = r["prompt"][1]["content"].find("## Code Intelligence Tools"), r["prompt"][1]["content"].find("## Workspace Layout")
+            r["prompt"][1] = dict(r["prompt"][1], content=r["prompt"][1]["content"][:a_] + r["prompt"][1]["content"][b_:])
+        out.append({"messages": r["prompt"] + r["chosen"], "tools": r["tools"],
+                    "meta": {"instance_id": r["meta"]["instance_id"], "repo": "e4b_traj", "type": "c", "kind": r["meta"]["kind"]}})
+    return out
 
 
 def main() -> None:
@@ -217,6 +356,8 @@ def main() -> None:
     ap.add_argument("--out", default="data/sft_edit/sample20.jsonl")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--offset", type=int, default=0, help="从 SWE-rebench 第几行开始取")
+    ap.add_argument("--b-frac", type=float, default=0.0, help="多少比例的样本做成 b 类（出错后恢复）")
+    ap.add_argument("--c-n", type=int, default=0, help="加多少条 c 类（E4B 真实纠错）")
     a = ap.parse_args()
     rng = random.Random(a.seed)
     system = (ROOT / "agent/bundles/a15_e4b_lean/prompts/system.md").read_text()
@@ -227,6 +368,7 @@ def main() -> None:
         exclude |= {json.loads(l).get("repo") for l in open(fresh)}
     out = ROOT / a.out
     out.parent.mkdir(parents=True, exist_ok=True)
+    seen_iid = set()
     got, seen_repo, off, stats = [], {}, a.offset, {"rows": 0, "excluded": 0, "no_sample": 0}
     while len(got) < a.n:
         rows = fetch_rows(rng.randrange(0, 6400) if a.offset == 0 else off)
@@ -236,19 +378,29 @@ def main() -> None:
         rng.shuffle(rows)
         for row in rows:
             stats["rows"] += 1
-            if row["repo"] in exclude or seen_repo.get(row["repo"], 0) >= 2:   # 每个仓库最多 2 条，保证多样
+            if row["instance_id"] in seen_iid or row["repo"] in exclude or seen_repo.get(row["repo"], 0) >= 2:   # 每个仓库最多 2 条，保证多样
                 stats["excluded"] += 1
                 continue
+            seen_iid.add(row["instance_id"])   # 随机翻页可能翻到同一页，按 instance 去重
             s = make_sample(row, rng, system, tools)
             if s is None:
                 stats["no_sample"] += 1
                 continue
+            if rng.random() < a.b_frac:
+                s = to_recovery(s, rng) or s
             got.append(s)
             seen_repo[row["repo"]] = seen_repo.get(row["repo"], 0) + 1
-            print(f"[{len(got)}/{a.n}] {row['instance_id']}  {s['meta']['path']}  old {s['meta']['old_lines']} 行", file=sys.stderr)
+            print(f"[{len(got)}/{a.n}] {s['meta']['type']} {row['instance_id']}  {s['meta']['path']}", file=sys.stderr)
             if len(got) >= a.n:
                 break
+    got += load_c(a.c_n, rng)
+    rng.shuffle(got)
+    for s in got:
+        s.pop("_src", None)
     out.write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in got))
+    import collections
+    print("类型:", dict(collections.Counter(s["meta"]["type"] for s in got)),
+          "b 错法:", dict(collections.Counter(s["meta"].get("corrupt") for s in got if s["meta"]["type"] == "b")))
     print(json.dumps(stats), "→", out, len(got), "条")
 
 
