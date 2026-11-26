@@ -1,0 +1,7 @@
+# 本地（Mac）轻量依赖：校验、打包、分析、定位脚本
+pyyaml>=6.0
+pandas>=2.0
+scipy>=1.10
+rank_bm25>=0.2.2
+kaggle>=1.6
+# GPU 侧依赖（Colab / Kaggle）见 finetune/sft/colab_sft.ipynb，不在这里装

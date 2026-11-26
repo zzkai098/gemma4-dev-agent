@@ -1,0 +1,5 @@
+a00 + 两处 prompt 修正（来自 31B 轨迹分析，2026-11-12）：
+1. /tmp 临时文件用 run_command heredoc 创建（write_file 拒绝 /tmp，100 次运行里浪费了 4+ 次调用）
+2. edit_file 参数避免 """ 和结尾反引号；"mandatory input parameters" 报错时改用内联 Python 脚本（解析器 bug，单条轨迹最多重复 12 次）
+3. read_file 最多约 150 行 → 必须给行范围、长文件先 grep；不复述刚读的代码（讨论 755291：复述占预算的大头之一）
+4. 输出保持简短：上下文压缩会丢掉所有工具调用和结果（讨论 754783 LlmEventSummarizer bug）

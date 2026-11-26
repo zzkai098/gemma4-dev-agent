@@ -1,0 +1,13 @@
+data/*
+!data/dpo/
+data/dpo/*
+!data/dpo/gold_pairs_strict.jsonl
+!data/dpo/oldstring_pairs.jsonl
+outputs/
+*.zip
+*.safetensors
+*.npz
+__pycache__/
+.venv/
+.ipynb_checkpoints/
+.DS_Store

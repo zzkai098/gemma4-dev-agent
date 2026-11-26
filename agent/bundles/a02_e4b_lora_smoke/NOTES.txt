@@ -1,0 +1,3 @@
+a00 原样 + 模型换 E4B + 冒烟 adapter（r=8，32 条样例 × 20 步，近似恒等）。
+目的：确认评分端能带 LoRA 跑起来（不 OOM / 不报错），顺带得到 E4B 基线分。
+adapter 来自 Kaggle notebook zhankaizhang/g4da-sft-e4b v5，运行时从私有数据集 g4da-lora-e4b-smoke 拷入 adapters/main_lora/。

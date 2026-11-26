@@ -1,0 +1,6 @@
+a16 = a15 + edit-lines skill（按行号替换，单变量）。
+依据：1163 条 E4B 轨迹里，失败轨迹的 edit_file 报错率 43%（修好的轨迹 11%）；854 次 "old_string not found" 中约 75% 的 old_string 是模型凭记忆编的（见 docs/10 11/23 一节）。
+改动：
+- skills/edit-lines：replace.py（按行号替换；first 校验起始行，对不上就不写入并打印真实行号；起始行偏差 ±5 行自动校正；自动补缩进；还原字面量 \n；改完做语法检查；拒绝改测试文件），show.py（打印带行号的代码）。
+- prompt 第 3 步：old_string 必须从最近一次 read_file 输出逐字复制、2-6 行；edit_file 报 not found 后不再猜，改用 replace.py。
+其他（模型、采样 thinking 0、预算、工具）与 a15 相同。

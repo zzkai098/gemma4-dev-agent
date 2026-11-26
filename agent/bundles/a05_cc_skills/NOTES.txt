@@ -1,0 +1,4 @@
+a05 = a04 (prompt 规则) + a01 的两个 skill：
+- agent.yaml 加 skills: localize, safe-edit（脚本与 agent/skills/ 同步）
+- prompt：Locate 第一步改为调用 localize skill；edit_file 被拒两次 / 参数乱码时改用 safe-edit skill（inline Python 脚本作为 skill 也失败时的最后手段）
+dev：a01 23/41、a04 20/41；LB：a04 0.17

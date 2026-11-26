@@ -1,0 +1,3 @@
+a01 = a00_budgetfit_024 (honghanhhh 0.24, Apache 2.0 lineage) + skills/localize + skills/safe-edit + a "SKILLS" prompt section.
+agent.yaml, eval_config.yaml and configs/sampling.yaml are otherwise unchanged, so any score change is attributable to the skills.
+Status: UNTESTED. The skill registration syntax (`skills:` list of paths) follows public bundles; verify with the official compiler before submitting.

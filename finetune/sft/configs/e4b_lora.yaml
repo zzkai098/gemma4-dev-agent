@@ -1,0 +1,30 @@
+# E4B LoRA SFT（Colab A100 40GB，bf16）
+# 先用它把"数据 → 训练 → 导出 → Kaggle 冒烟测试"整条链路跑通，同时冲小模型奖。
+# 训练底座用 QAT 的 bf16 权重（和比赛的 w4a16-ct 来自同一套 QAT 权重，最接近 scorer 实际跑的模型）
+#   Kaggle（断网可用）: /kaggle/input/models/google/gemma-4/transformers/gemma-4-e4b-it-qat-q4_0-unquantized/2
+#   HF: google/gemma-4-e4b-it-qat-q4_0-unquantized   （TODO: 确认 HF 上的 repo id）
+base_model: /kaggle/input/models/google/gemma-4/transformers/gemma-4-e4b-it-qat-q4_0-unquantized/2
+serving_model: gemma-4-e4b-it-qat-w4a16-ct
+# 用多模态类加载，导出的张量名才是官方格式 base_model.model.model.language_model.layers.N...
+model_class: AutoModelForImageTextToText
+load_in_4bit: false
+dtype: bfloat16
+max_seq_length: 16384
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  # 先只训 attention；MLP 也训会让推理时 Punica 开销更大（大 adapter 曾让解码慢约 38%）
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+train:
+  epochs: 2
+  lr: 1.0e-4
+  warmup_ratio: 0.05
+  per_device_batch_size: 1
+  grad_accum: 8
+  gradient_checkpointing: true
+  assistant_only_loss: true
+data:
+  train: data/sft/train.jsonl
+  eval: data/sft/eval.jsonl
+output_dir: outputs/adapters/e4b_sft_v1

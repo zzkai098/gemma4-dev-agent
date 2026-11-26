@@ -1,0 +1,1 @@
+a08_pin_issue = a07_time_fix + (1) issue 原文用 {problem_description}/{hints?} 钉在 system prompt 末尾（scorer 在 14,336 token 后做事件压缩，摘要会丢工具调用/题面）；(2) 调用上限 28→40（8 分钟不变，a04 失败主要卡时间不卡调用）；(3) 快速退出：submit 后只回 Done，调用耗尽立即 submit。参考：bliverrigpdoge/lb-0-22-3-tweaks-40-tool-calls-no-training（Apache 2.0）、讨论 754783。

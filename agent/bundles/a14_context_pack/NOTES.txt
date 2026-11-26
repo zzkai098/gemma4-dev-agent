@@ -1,0 +1,5 @@
+a14 = a07 + context-pack skill（第 1 次调用固定跑 skills/context-pack/scripts/pack.py）
+- 输入：issue 里的 2-6 个精确标识符 + 可选报错原文；输出（≤7000 字符）：排序源文件、定义及主函数体、调用方、平行实现/导出、现有测试片段、原文匹配。
+- 目的：把 3-6 次手动探索压成 1 次（减少步骤 = 减少误差连乘）；把现有测试的写法放进上下文（对齐维护者惯例）。
+- 本地基准（111 道 FreshSWE 题，按 issue 启发式取符号）：top1 54%，top6 80%，平均 1.6 s。
+- 执行方式已核对源码：ADK 在临时目录 runpy 运行脚本，参数转为 --key value；harness 的临时 .adk_exec_*.py 会被删除，不进 patch。

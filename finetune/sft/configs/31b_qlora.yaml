@@ -1,0 +1,28 @@
+# 31B QLoRA SFT（Colab A100；40GB 很紧，优先 80GB 或缩短序列）
+# 训练底座用 QAT 的 bf16 权重（和比赛的 w4a16-ct 来自同一套 QAT 权重，最接近 scorer 实际跑的模型）
+#   Kaggle（断网可用）: /kaggle/input/models/google/gemma-4/transformers/gemma-4-31b-it-qat-q4_0-unquantized/2
+#   HF: google/gemma-4-31b-it-qat-q4_0-unquantized   （TODO: 确认 HF 上的 repo id）
+base_model: /kaggle/input/models/google/gemma-4/transformers/gemma-4-31b-it-qat-q4_0-unquantized/2
+serving_model: gemma-4-31b-it-qat-w4a16-ct
+# 用多模态类加载，导出的张量名才是官方格式 base_model.model.model.language_model.layers.N...
+model_class: AutoModelForImageTextToText
+load_in_4bit: true                       # bitsandbytes nf4 加载底座，LoRA 用 bf16
+dtype: bfloat16
+max_seq_length: 8192                     # 40GB 先用 8k；80GB 可试 16k
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+train:
+  epochs: 2
+  lr: 5.0e-5
+  warmup_ratio: 0.05
+  per_device_batch_size: 1
+  grad_accum: 16
+  gradient_checkpointing: true
+  assistant_only_loss: true
+data:
+  train: data/sft/train.jsonl
+  eval: data/sft/eval.jsonl
+output_dir: outputs/adapters/31b_sft_v1

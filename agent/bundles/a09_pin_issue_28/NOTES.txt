@@ -1,0 +1,2 @@
+a09_pin_issue_28 = a08_pin_issue 但调用上限改回 28（a08 用 40 次调用，整份提交超 12 h 报错无分）。
+相对 a07 只多两点：(1) 题面 {problem_description}/{hints?} 钉在 system prompt 末尾；(2) 调用耗尽立即 submit、submit 后只回 Done。

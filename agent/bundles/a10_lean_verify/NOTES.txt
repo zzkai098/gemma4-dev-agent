@@ -1,0 +1,1 @@
+a10_lean_verify = a07_time_fix +：(1) 去掉 3 个图工具（prompt 本来就禁用，少了工具 schema 每次调用更短）；(2) 命令超时 240→120 s（pytest 命令内 timeout 150→100）；(3) 验证规则：旧测试通过不代表修好（多数题在未改代码上就通过，Japan OpenData Lab 760014），必须加一条复现 issue 期望行为的 python -c 断言；行为变更类题目旧测试失败是预期，不要回退。28 calls / 8 min 不变。

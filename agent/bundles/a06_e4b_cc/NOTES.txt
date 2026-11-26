@@ -1,0 +1,1 @@
+a06 = a04 (prompt-only) 换成 E4B 底座，无 adapter。小模型奖基线。dev：E4B base + a00 prompt 11/41。

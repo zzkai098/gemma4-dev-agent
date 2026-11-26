@@ -1,0 +1,6 @@
+a07 = a04 + 时间修正（依据 docs/07_failure_analysis_a04.md）：
+1. thinking_budget 4096 → 2048（失败多为 8 分钟超时而非调用用完；调用间隔最长 330s）
+2. 编辑截止从第 12 次提前到第 10 次（约 4 分钟），提示"时间先于调用用完"
+3. edit_file 出现一次 "mandatory input parameters" 就改用给出的 Python heredoc 模板（a04 中有题连发 7–8 次）
+4. 删掉 a04 的 Target 行和 Edited 行（额外生成、无效果证据）
+其余同 a04；无 skill，31B，无 adapter。

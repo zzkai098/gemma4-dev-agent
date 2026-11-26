@@ -1,0 +1,20 @@
+# E4B LoRA DPO（Colab A100 40GB，bf16）。数据：prepare_dpo.py 输出（gold 改法 + old_string 纠错，约 360 对）。
+base_model: /kaggle/input/models/google/gemma-4/transformers/gemma-4-e4b-it-qat-q4_0-unquantized/2
+serving_model: gemma-4-e4b-it-qat-w4a16-ct
+model_class: AutoModelForImageTextToText
+# 部署配置 a15/a16 是 thinking_budget 0 → 渲染时不开思考
+enable_thinking: false
+lora:
+  r: 8            # 小 adapter：大 adapter 曾让解码慢约 38%，8 分钟预算吃不消
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+dpo:
+  beta: 0.1
+  lr: 5.0e-6
+  epochs: 2
+  grad_accum: 8
+  warmup_ratio: 0.1
+  max_length: 10240   # prompt 中位约 6.8k token，最长约 9.5k；超过的直接丢，不截断
+  eval_steps: 10
+  precompute_ref: false   # 显存不够时改 true（先算一遍参考模型的 logp）

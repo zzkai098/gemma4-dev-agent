@@ -1,0 +1,3 @@
+Source: https://www.kaggle.com/code/honghanhhh/gemma-4-baseline-lb-0-24 (public LB 0.24 as stated by the author)
+Lineage: verracodeguacas Budget-Fit (Apache 2.0) -> flexonafft Budget-Aware v2 (Apache 2.0) -> honghanhhh v6 prompt edits
+Files copied byte-for-byte on 2026-11-10. Do not edit this bundle; copy it to a new aNN_* directory instead.
