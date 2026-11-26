@@ -99,3 +99,15 @@ T=0.2 结论相同（replay 逐字 61.3%，heldout_forced 命中 80.9%）。
 | heldout_forced reward | 1.35 | 1.24 |
 → replay 持平（±1 点在噪声内），留出集掉 7–8 个点。**DPO 没有在 A5 上带来提升，A5 仍是最好的。**
 - 00:08 A7（A5→单步 GRPO，150 步）开始：约 64 s/步，预计 02:50 训完、03:05 出评测。第 1 步 reward −0.42（std 1.12，采样温度较高）。
+
+### A6 为什么比 A5 差（本地逐条对比，heldout T=0）
+- 逐条：A5 对 / A6 错 20 条，A6 对 / A5 错 8 条（McNemar p≈0.04）；T=0.2 是 16 vs 12（不显著）。
+- A6 的失败类型：跳行 / 拼接（行都在文件里但不连续）10→15，改错一行 4→8，改错多行 2→5，没改代码 7→5。
+- 恰好是训练里被当成 rejected 的错法（line_edit、skip_merge）反而变多 → DPO 的"似然位移"：chosen 和 rejected 只差一行，
+  DPO 把 rejected 压下去（−0.39），chosen 几乎没升（+0.04），概率流到了别的错误抄法上。
+- 另一个原因：rejected 是规则造的错，不是 A5 自己会犯的错（off-policy）。
+### A9（排在 A7 之后）：A5 → DPO + SFT 锚定，rejected 换成 A5 自己的真实错误
+- finetune/dpo/make_onpolicy_pairs.py：A5 在 grpo_train（训练仓库 3332 题）上每题采样 4 次（T 0.8），
+  只收 edit_file + 路径对 + old_string 没唯一命中或改完解析失败的回答当 rejected，标准答案当 chosen。
+  在留出集的 A5 输出上测试：157 题里 42 题有真实抄错 → 估计约 1000 对。
+- 超参和 A6 完全一样（lr 5e-6、β 0.1、sft 权重 1.0、1 epoch），只换数据 → 差别可归因到数据。
