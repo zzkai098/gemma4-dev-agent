@@ -20,12 +20,13 @@ import random
 import re
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DS_API = "https://datasets-server.huggingface.co/rows?dataset=nebius/SWE-rebench&config=default&split=filtered"
+DS_API = "https://datasets-server.huggingface.co/rows?dataset=nebius/SWE-rebench&config=default&split={split}"
 EXCLUDE_REPOS = {"fastapi/fastapi", "Textualize/rich", "psf/requests", "encode/httpx"}
 TEST_RE = re.compile(r"(^|/)(tests?|testing)/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/)conftest\.py$")
 # 不是"修 bug 的那处"的文件：示例、文档、打包脚本、基准、版本号
@@ -72,19 +73,34 @@ def http_get(url: str, timeout: int = 30) -> bytes:
         return r.read()
 
 
-def fetch_rows(offset: int, length: int = 100) -> list[dict]:
-    d = json.loads(http_get(f"{DS_API}&offset={offset}&length={length}", 60))
+def fetch_rows(offset: int, length: int = 100, split: str = "filtered") -> list[dict]:
+    d = json.loads(http_get(f"{DS_API.format(split=split)}&offset={offset}&length={length}", 60))
     return [x["row"] for x in d["rows"]]
 
 
+_TREE_CACHE: dict[str, str | None] = {}
+
+
 def repo_tree(repo: str, commit: str) -> str | None:
-    r = subprocess.run(["gh", "api", f"repos/{repo}/git/trees/{commit}?recursive=1"], capture_output=True, text=True)
-    if r.returncode != 0:
+    """目录树按仓库缓存（同一仓库不同 commit 的前 3 层目录基本一样），省 GitHub API 配额（5000 次 / 小时）。"""
+    if repo in _TREE_CACHE:
+        return _TREE_CACHE[repo]
+    for attempt in range(3):
+        r = subprocess.run(["gh", "api", f"repos/{repo}/git/trees/{commit}?recursive=1"], capture_output=True, text=True)
+        if r.returncode == 0:
+            break
+        if "rate limit" in (r.stderr + r.stdout).lower():
+            time.sleep(120)
+            continue
+        _TREE_CACHE[repo] = None
+        return None
+    else:
         return None
     paths = [t["path"] for t in json.loads(r.stdout).get("tree", [])]
     keep = [p for p in paths if p.count("/") <= 2 and not any(s.startswith(".") for s in p.split("/"))]
     keep.sort(key=lambda p: p.lower())
-    return "\n".join("./" + p for p in keep[:400])
+    _TREE_CACHE[repo] = "\n".join("./" + p for p in keep[:400])
+    return _TREE_CACHE[repo]
 
 
 def raw_file(repo: str, commit: str, path: str) -> str | None:
@@ -358,6 +374,11 @@ def main() -> None:
     ap.add_argument("--offset", type=int, default=0, help="从 SWE-rebench 第几行开始取")
     ap.add_argument("--b-frac", type=float, default=0.0, help="多少比例的样本做成 b 类（出错后恢复）")
     ap.add_argument("--c-n", type=int, default=0, help="加多少条 c 类（E4B 真实纠错）")
+    ap.add_argument("--split", default="filtered", help="SWE-rebench 子集：filtered（6542）/ test（21336）")
+    ap.add_argument("--rows-file", default=None, help="本地 SWE-rebench jsonl（不走 datasets-server）")
+    ap.add_argument("--shard", type=int, default=0)
+    ap.add_argument("--nshards", type=int, default=1)
+    ap.add_argument("--repo-cap", type=int, default=2, help="每个仓库最多几条")
     ap.add_argument("--keep-src", action="store_true", help="把改前的整个文件存进 _src（造配对 / GRPO 打分 / 离线评测要用）")
     a = ap.parse_args()
     rng = random.Random(a.seed)
@@ -374,35 +395,53 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     seen_iid = set()
     got, seen_repo, off, stats = [], {}, a.offset, {"rows": 0, "excluded": 0, "no_sample": 0}
-    while len(got) < a.n:
-        rows = fetch_rows(rng.randrange(0, 6400) if a.offset == 0 else off)
-        if not rows:
+    fout = open(out, "w")   # 边生成边写盘（之前只在最后写，进程被杀就全丢）
+
+    def emit(s):
+        if not a.keep_src:
+            s = {k: v for k, v in s.items() if k != "_src"}
+        fout.write(json.dumps(s, ensure_ascii=False) + "\n")
+        fout.flush()
+
+    def row_source():
+        if a.rows_file:   # 本地 jsonl（整份 SWE-rebench 下载下来，避免 datasets-server 限流）；按 --shard 切分，分片之间不重复
+            rows = [json.loads(l) for k, l in enumerate(open(a.rows_file)) if k % a.nshards == a.shard]
+            rng.shuffle(rows)
+            yield from rows
+            return
+        while True:
+            total = 21336 if a.split == "test" else 6542
+            try:
+                rows = fetch_rows(rng.randrange(0, total - 100), split=a.split)
+            except Exception as ex:
+                print("fetch failed:", ex, file=sys.stderr)
+                time.sleep(30)
+                continue
+            rng.shuffle(rows)
+            yield from rows
+
+    for row in row_source():
+        if len(got) >= a.n:
             break
-        off += len(rows)
-        rng.shuffle(rows)
-        for row in rows:
-            stats["rows"] += 1
-            if row["instance_id"] in seen_iid or row["repo"] in exclude or seen_repo.get(row["repo"], 0) >= 2:   # 每个仓库最多 2 条，保证多样
-                stats["excluded"] += 1
-                continue
-            seen_iid.add(row["instance_id"])   # 随机翻页可能翻到同一页，按 instance 去重
-            s = make_sample(row, rng, system, tools)
-            if s is None:
-                stats["no_sample"] += 1
-                continue
-            if rng.random() < a.b_frac:
-                s = to_recovery(s, rng) or s
-            got.append(s)
-            seen_repo[row["repo"]] = seen_repo.get(row["repo"], 0) + 1
-            print(f"[{len(got)}/{a.n}] {s['meta']['type']} {row['instance_id']}  {s['meta']['path']}", file=sys.stderr)
-            if len(got) >= a.n:
-                break
-    got += load_c(a.c_n, rng)
-    rng.shuffle(got)
-    if not a.keep_src:
-        for s in got:
-            s.pop("_src", None)
-    out.write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in got))
+        stats["rows"] += 1
+        if row["instance_id"] in seen_iid or row["repo"] in exclude or seen_repo.get(row["repo"], 0) >= a.repo_cap:
+            stats["excluded"] += 1
+            continue
+        seen_iid.add(row["instance_id"])
+        s = make_sample(row, rng, system, tools)
+        if s is None:
+            stats["no_sample"] += 1
+            continue
+        if rng.random() < a.b_frac:
+            s = to_recovery(s, rng) or s
+        got.append({"meta": s["meta"]})
+        emit(s)
+        seen_repo[row["repo"]] = seen_repo.get(row["repo"], 0) + 1
+        print(f"[{len(got)}/{a.n}] {s['meta']['type']} {row['instance_id']}  {s['meta']['path']}", file=sys.stderr)
+    for s in load_c(a.c_n, rng):
+        got.append({"meta": s["meta"]})
+        emit(s)
+    fout.close()
     import collections
     print("类型:", dict(collections.Counter(s["meta"]["type"] for s in got)),
           "b 错法:", dict(collections.Counter(s["meta"].get("corrupt") for s in got if s["meta"]["type"] == "b")))
