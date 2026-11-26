@@ -1,0 +1,9 @@
+instance_id,gold,grep1_hit,skill_rank,top1,n_identifiers
+rich_4006,rich/cells.py,1,1,rich/cells.py,2
+rich_3934,rich/live.py;rich/live_render.py,0,1,rich/live.py,1
+rich_3777,rich/console.py;rich/diagnose.py,1,1,rich/console.py,3
+rich_3521,rich/segment.py,1,1,rich/segment.py,3
+rich_3471,rich/text.py,0,1,rich/text.py,2
+rich_3278,rich/ansi.py,0,4,rich/jupyter.py,11
+rich_2725,rich/table.py,0,2,rich/box.py,22
+rich_3063,rich/markup.py,0,3,rich/pretty.py,1

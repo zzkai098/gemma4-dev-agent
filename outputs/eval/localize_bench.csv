@@ -1,0 +1,15 @@
+instance_id,gold,grep1_hit,skill_rank,top1,n_identifiers
+requests_7505,src/requests/_types.py;src/requests/models.py,1,1,src/requests/_types.py,3
+requests_7502,src/requests/models.py,1,1,src/requests/models.py,2
+requests_7433,src/requests/models.py,1,1,src/requests/models.py,5
+requests_7427,src/requests/utils.py,0,1,src/requests/utils.py,2
+requests_7315,src/requests/adapters.py,1,1,src/requests/adapters.py,9
+requests_7328,src/requests/sessions.py,0,1,src/requests/sessions.py,4
+requests_7309,src/requests/utils.py,1,1,src/requests/utils.py,2
+requests_7205,src/requests/utils.py,1,1,src/requests/utils.py,3
+httpx_3672,src/ahttpx/_parsers.py;src/ahttpx/_pool.py;src/ahttpx/_server.py;src/httpx/_network.py;src/httpx/_parsers.py;src/httpx/_pool.py;src/httpx/_server.py,1,1,src/ahttpx/_parsers.py,5
+requests_6757,src/requests/compat.py;src/requests/utils.py,0,1,src/requests/utils.py,0
+requests_6629,src/requests/exceptions.py,0,2,src/requests/models.py,4
+requests_6644,src/requests/adapters.py,1,1,src/requests/adapters.py,2
+requests_6589,src/requests/utils.py,0,1,src/requests/utils.py,2
+requests_6592,src/requests/status_codes.py,0,1,src/requests/status_codes.py,1

@@ -1,0 +1,16 @@
+{
+ "id": "zhankaizhang/g4da-submit-a05-cc-skills",
+ "title": "g4da-submit-a05-cc-skills",
+ "code_file": "g4da-submit-a05-cc-skills.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_tpu": false,
+ "enable_internet": false,
+ "competition_sources": [
+  "gemma-4-developer-agent"
+ ],
+ "dataset_sources": [],
+ "kernel_sources": []
+}
