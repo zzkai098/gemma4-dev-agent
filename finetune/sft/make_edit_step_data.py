@@ -30,6 +30,7 @@ TEST_RE = re.compile(r"(^|/)(tests?|testing)/|(^|/)test_[^/]*\.py$|_test\.py$|(^
 # 不是"修 bug 的那处"的文件：示例、文档、打包脚本、基准、版本号
 SKIP_RE = re.compile(r"(^|/)(examples?|docs?|doc_src|scripts|benchmarks?|bench|tools|ci)/|(^|/)(setup|noxfile|tasks|_version|version)\.py$")
 MAX_READ_LINES, MAX_READ_CHARS = 150, 10000
+MAX_CHANGED, MAX_NEW_LINES = 10, 12   # 改动行（+/-）上限、new_string 行数上限
 
 USER_TMPL = """You are evaluating a software engineering task for repository {repo}.
 
@@ -55,12 +56,6 @@ Problem Statement:
 3. Verify your implementation using targeted tests or inline assertions before submitting.
 4. Call submit_patch only after your implementation is complete and verified.
 5. As your final action, you must return a text-only response reporting your completion to terminate the session.
-## Code Intelligence Tools
-This repository has pre-built code graph and embedding data indexed by dotted symbol path (e.g. `pkg.module.Class.method`). Use these tools for fast, targeted navigation:
-- `search_similar_code(query)`: Find functions/classes with similar precomputed embeddings given a symbol name (e.g. `pkg.module.Class.method`, `Class.method`, or `func_name`).
-- `get_code_neighbors(node)`: Find callers and callees of a symbol node (e.g. `pkg.module.Class.method` or `Class.method`).
-- `get_code_subgraph(nodes)`: Get the induced call subgraph connecting a list of symbol nodes.
-
 ## Workspace Layout
 The repository is located at `/workspace`. Here is the directory tree (up to 3 levels):
 ```
@@ -127,7 +122,7 @@ def build_edit(h: dict, file_lines: list[str]) -> dict | None:
         return None
     first = next(i for i, t in enumerate(tags) if t != " ")
     last = max(i for i, t in enumerate(tags) if t != " ")
-    if sum(t != " " for t in tags) > 20:
+    if sum(t != " " for t in tags) > MAX_CHANGED:   # 只要小改动：E4B 学得会的是"照抄 + 小改"
         return None
     text = "\n".join(file_lines)
     for pad in range(0, 6):
@@ -137,6 +132,8 @@ def build_edit(h: dict, file_lines: list[str]) -> dict | None:
         new = "\n".join(x for t, x in seg if t != "-")
         if old.strip() and text.count(old) == 1 and old.count("\n") + 1 >= min(2, len(old_seq)):
             old_line0 = start + sum(1 for t, _ in h["lines"][:lo] if t != "+")   # 0-based
+            if new.count("\n") + 1 > MAX_NEW_LINES:
+                return None
             return {"old": old, "new": new, "line0": old_line0, "nlines": old.count("\n") + 1}
         if not old.strip() and pad == 5:
             return None
