@@ -1,0 +1,23 @@
+# A5：单步编辑 SFT（make_edit_step_data.py → edit_convert.py sft）。每条样本只对最后一步 edit_file 算 loss。
+base_model: /root/autodl-tmp/models/e4b   # AutoDL；--base-model 可覆盖
+serving_model: gemma-4-e4b-it-qat-w4a16-ct
+model_class: AutoModelForImageTextToText
+enable_thinking: false        # 部署 a15/a16 是 thinking_budget 0
+load_in_4bit: false
+dtype: bfloat16
+max_seq_length: 10240         # 样本最长约 9.5k token
+lora:
+  r: 8                        # 小 adapter：开 LoRA 推理就慢 10–25%，rank 越小越省
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+train:
+  epochs: 2
+  lr: 1.0e-4
+  warmup_ratio: 0.05
+  per_device_batch_size: 1
+  grad_accum: 16
+  gradient_checkpointing: true
+data:
+  train: data/sft_edit/sft_train.jsonl
+output_dir: /root/autodl-tmp/runs/a5_edit_sft

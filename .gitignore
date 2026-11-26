@@ -22,3 +22,6 @@ __pycache__/
 .venv/
 .ipynb_checkpoints/
 .DS_Store
+!data/external/
+data/external/*
+!data/external/eval_repos.txt

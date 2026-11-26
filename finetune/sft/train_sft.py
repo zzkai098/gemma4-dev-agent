@@ -91,6 +91,10 @@ def main() -> None:
     ap.add_argument("--max-steps", type=int, default=-1)
     ap.add_argument("--backend", choices=["hf", "trl"], default="hf")
     ap.add_argument("--print-sample", action="store_true")
+    ap.add_argument("--epochs", type=float, default=None)
+    ap.add_argument("--lr", type=float, default=None)
+    ap.add_argument("--save-steps", type=int, default=0, help=">0 时每 N 步存 checkpoint（全部保留，便于挑最好的）")
+    ap.add_argument("--resume", action="store_true", help="从 output-dir 里最新的 checkpoint 继续")
     a = ap.parse_args()
     cfg = yaml.safe_load(Path(a.config).read_text())
     base = a.base_model or cfg["base_model"]
@@ -107,6 +111,14 @@ def main() -> None:
     from transformers import AutoTokenizer, BitsAndBytesConfig
 
     from sft_data import TEMPLATE_KWARGS, PadCollator, build_example
+    # 部署配置 thinking_budget 0（a15/a16）→ 渲染时关掉思考；默认保持旧行为（开思考）
+    if "enable_thinking" in cfg:
+        TEMPLATE_KWARGS["enable_thinking"] = bool(cfg["enable_thinking"])
+    print("template kwargs:", TEMPLATE_KWARGS)
+    if a.epochs is not None:
+        cfg["train"]["epochs"] = a.epochs
+    if a.lr is not None:
+        cfg["train"]["lr"] = a.lr
 
     tok = AutoTokenizer.from_pretrained(base)
     rows = load_rows(train_path)
@@ -182,13 +194,17 @@ def main() -> None:
             # 开着时 accelerate 会把整块 logits 再拷一份 fp32（convert_to_fp32），单卡 L4 22GB 上 OOM 2.7GB（Colab 实测）。
             # 4bit 加载时 compute dtype 已是 bf16，同样不需要 autocast。可在 config 里用 train.amp_bf16: true 恢复旧行为。
             bf16=bool(t.get("amp_bf16", False)),
-            logging_steps=1 if a.max_steps > 0 or len(examples) < 100 else 5, save_strategy="no", report_to="none",
+            logging_steps=1 if a.max_steps > 0 or len(examples) < 100 else 5, report_to="none",
+            save_strategy="steps" if a.save_steps > 0 else "no", save_steps=a.save_steps or 500, save_total_limit=None,
             remove_unused_columns=False)
         trainer = make_trainer(transformers)(model=model, args=args, train_dataset=examples,
                                              data_collator=PadCollator(tok.pad_token_id or 0))
 
-    trainer.train()
+    ckpts = sorted(Path(out_dir).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1])) if a.resume else []
+    trainer.train(resume_from_checkpoint=str(ckpts[-1]) if ckpts else None)
     trainer.model.save_pretrained(out_dir)
+    import json as _json
+    Path(out_dir, "train_log.json").write_text(_json.dumps(trainer.state.log_history, indent=1))
     print("saved adapter →", out_dir)
     subprocess.run([sys.executable, str(HERE.parent / "export/check_adapter.py"), out_dir])
 

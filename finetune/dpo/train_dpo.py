@@ -66,6 +66,8 @@ def main() -> None:
     ap.add_argument("--eval-steps", type=int, default=None)
     ap.add_argument("--resume", action="store_true", help="从 --out 里最新的 checkpoint 继续")
     ap.add_argument("--keep-all", action="store_true", help="保留全部 checkpoint（多 epoch 训练后按 eval 挑最好的）")
+    ap.add_argument("--sft-weight", type=float, default=0.0,
+                    help=">0 时在 DPO loss 上加 chosen 的 SFT 项（RPO / Agentic-DPO 的 SFT 锚定），防止 chosen 概率被一起压低")
     a = ap.parse_args()
     cfg = yaml.safe_load(Path(a.config).read_text())
     dc = cfg["dpo"]
@@ -144,6 +146,15 @@ def main() -> None:
         precompute_ref_log_probs=dc.get("precompute_ref", False),
     )
     fields = {f.name for f in dataclasses.fields(DPOConfig)}
+    if a.sft_weight > 0:   # 不同 TRL 版本的写法：老版本 rpo_alpha；新版本 loss_type 列表 + loss_weights
+        if "rpo_alpha" in fields:
+            want["rpo_alpha"] = a.sft_weight
+        elif "loss_weights" in fields:
+            want["loss_type"] = ["sigmoid", "sft"]
+            want["loss_weights"] = [1.0, a.sft_weight]
+        else:
+            raise SystemExit("这个 TRL 版本不支持 DPO + SFT 组合 loss")
+        print("DPO + SFT 锚定:", {k: want[k] for k in ("rpo_alpha", "loss_type", "loss_weights") if k in want})
     dropped = sorted(k for k in want if k not in fields)
     if dropped:
         print("DPOConfig 不支持（这个 TRL 版本），已忽略:", dropped)

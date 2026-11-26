@@ -358,6 +358,7 @@ def main() -> None:
     ap.add_argument("--offset", type=int, default=0, help="从 SWE-rebench 第几行开始取")
     ap.add_argument("--b-frac", type=float, default=0.0, help="多少比例的样本做成 b 类（出错后恢复）")
     ap.add_argument("--c-n", type=int, default=0, help="加多少条 c 类（E4B 真实纠错）")
+    ap.add_argument("--keep-src", action="store_true", help="把改前的整个文件存进 _src（造配对 / GRPO 打分 / 离线评测要用）")
     a = ap.parse_args()
     rng = random.Random(a.seed)
     system = (ROOT / "agent/bundles/a15_e4b_lean/prompts/system.md").read_text()
@@ -366,6 +367,9 @@ def main() -> None:
     exclude = set(EXCLUDE_REPOS)
     if fresh.exists():
         exclude |= {json.loads(l).get("repo") for l in open(fresh)}
+    ev = ROOT / "data/external/eval_repos.txt"   # 离线评测（replay 集）/ agent 评测（OOD-C）用到的仓库
+    if ev.exists():
+        exclude |= set(ev.read_text().split())
     out = ROOT / a.out
     out.parent.mkdir(parents=True, exist_ok=True)
     seen_iid = set()
@@ -395,8 +399,9 @@ def main() -> None:
                 break
     got += load_c(a.c_n, rng)
     rng.shuffle(got)
-    for s in got:
-        s.pop("_src", None)
+    if not a.keep_src:
+        for s in got:
+            s.pop("_src", None)
     out.write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in got))
     import collections
     print("类型:", dict(collections.Counter(s["meta"]["type"] for s in got)),
