@@ -17,7 +17,7 @@ train:
   warmup_ratio: 0.05
   per_device_batch_size: 1
   grad_accum: 16
-  gradient_checkpointing: false   # 96 GB 够用，关掉快 21%（AutoDL 冒烟实测）
+  gradient_checkpointing: true    # 关掉在第 19 步 OOM（长样本），必须开
 data:
   train: data/sft_edit/sft_train.jsonl
 output_dir: /root/autodl-tmp/runs/a5_edit_sft
