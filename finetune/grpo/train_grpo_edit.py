@@ -93,8 +93,9 @@ def main() -> None:
                                                 target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj)$"))
     model.print_trainable_parameters()
     want = dict(output_dir=a.out, learning_rate=a.lr, max_steps=a.max_steps, beta=a.beta,
-                num_generations=a.num_generations, per_device_train_batch_size=a.num_generations * a.prompts_per_step,
-                generation_batch_size=a.num_generations * a.prompts_per_step, gradient_accumulation_steps=1,
+                num_generations=a.num_generations, per_device_train_batch_size=a.num_generations,
+                # 一次前向 32 条 × 6k token 在第 2 步 OOM → 每次算一道题的 8 个采样，累积 prompts_per_step 次（有效 batch 不变）
+                generation_batch_size=a.num_generations * a.prompts_per_step, gradient_accumulation_steps=a.prompts_per_step,
                 max_completion_length=a.max_completion, temperature=a.temperature, top_p=1.0,
                 gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False}, bf16=False,
                 logging_steps=1, save_strategy="steps", save_steps=a.save_steps, save_total_limit=None,
