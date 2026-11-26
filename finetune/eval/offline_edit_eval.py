@@ -25,6 +25,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from edit_reward import STR, score  # noqa: E402
 
+FORCED = "<|tool_call>call:edit_file{"
+
 
 def load_replay(d: Path) -> list[dict]:
     keys = set((d / "replay_ood/usable_keys.txt").read_text().split())
@@ -82,6 +84,8 @@ def main() -> None:
         prompts = [tok.apply_chat_template(s["messages"][:-1], tools=s["tools"], tokenize=False,
                                            add_generation_prompt=True, enable_thinking=False) for s in ho]
         sets.append(("heldout", prompts, ho, 1024, ["<tool_call|>"]))
+        # 强制改代码：预填 edit_file 调用的开头，只测"改的时候抄得对不对"，不受"这一步该不该改"影响
+        sets.append(("heldout_forced", [p + FORCED for p in prompts], ho, 1024, ["<tool_call|>"]))
 
     per_item = []
     for set_name, prompts, items, max_tok, stop in sets:
@@ -95,6 +99,8 @@ def main() -> None:
                 agg = collections.defaultdict(float)
                 for it, o in zip(items, outs):
                     g = o.outputs[0].text
+                    if set_name == "heldout_forced":
+                        g = FORCED + g
                     if set_name == "replay":
                         sc = replay_score(g, it)
                     else:
