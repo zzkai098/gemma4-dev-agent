@@ -154,3 +154,5 @@ T=0.2 结论相同（replay 逐字 61.3%，heldout_forced 命中 80.9%）。
 下一步（需要用户）：a15 + A5 和 a15 + A9 的真实 agent 评测（对比 a15 底座），重点看"改得过早"和空改动；再决定上传哪个。
 本地文件：outputs/autodl/{a5_edit_sft,a6_dpo,a7_grpo,a8_orpo,a9_dpo_onpolicy}（最终 adapter，r8 attention，各 18 MB）、
 outputs/autodl/eval/（全部评测 json + 逐条结果）、outputs/autodl/logs/（训练日志）。服务器上还有全部 checkpoint。
+- 备份：A5、A9 最终 adapter 和评测 json 推到 GitHub 分支 `adapters`。sha256：
+  a5_edit_sft 598309fc…c7f990，a9_dpo_onpolicy 1aff05ed…cfc0bc。
