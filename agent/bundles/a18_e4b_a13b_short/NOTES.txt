@@ -1,0 +1,7 @@
+a18 = a17（a15 + A13b LoRA）+ 针对 A13b 的精简 prompt（只换 prompts/system.md）。
+依据（本地 80 题 A13b 轨迹，docs/14 第 8 节）：
+- 失败 edit 的 old_string 中位 7 行（成功 4 行），150 次失败里 50 次 >8 行 → old_string 限 1-3 行。
+- 失败 edit 距上次读文件平均 3.0 次调用（成功 1.7）→ 每次 edit 前先 read_file 目标行。
+- 失败后 49/150 次原样重发 → 失败后必须重读 + 缩短 old_string，禁止重发。
+- 不唯一（Target string occurs N times）→ 加一行相邻行。
+风险：A13b 是在 a15 prompt 的上下文里训练的，换 prompt 会偏离训练分布；未做本地评测。
