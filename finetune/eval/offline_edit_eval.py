@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from edit_reward import STR, score  # noqa: E402
+from edit_reward import STR, parse_tool_call, score  # noqa: E402
 
 FORCED = "<|tool_call>call:edit_file{"
 
@@ -86,6 +86,10 @@ def main() -> None:
         sets.append(("heldout", prompts, ho, 1024, ["<tool_call|>"]))
         # 强制改代码：预填 edit_file 调用的开头，只测"改的时候抄得对不对"，不受"这一步该不该改"影响
         sets.append(("heldout_forced", [p + FORCED for p in prompts], ho, 1024, ["<tool_call|>"]))
+        # 第一步：只给 system + 题目（还没读任何文件），看先探索还是直接改（A5 在 agent 里第一步 edit 51/51 → 全挂）
+        first = [tok.apply_chat_template(s["messages"][:2], tools=s["tools"], tokenize=False,
+                                         add_generation_prompt=True, enable_thinking=False) for s in ho]
+        sets.append(("first_step", first, ho, 512, ["<tool_call|>"]))
 
     per_item = []
     for set_name, prompts, items, max_tok, stop in sets:
@@ -103,6 +107,11 @@ def main() -> None:
                         g = FORCED + g
                     if set_name == "replay":
                         sc = replay_score(g, it)
+                    elif set_name == "first_step":
+                        c = parse_tool_call(g)
+                        nm = c[0] if c else None
+                        sc = {"format_ok": int(c is not None), "edit": int(nm == "edit_file"),
+                              "explore": int(nm in ("run_command", "read_file")), "text": int(c is None)}
                     else:
                         tgt = it["messages"][-1]["tool_calls"][0]["function"]["arguments"]
                         sc = score(g, it["_src"], tgt["filepath"], tgt["old_string"], tgt["new_string"])

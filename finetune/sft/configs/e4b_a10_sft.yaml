@@ -1,0 +1,24 @@
+# A10：同 A5 的数据，但探索回合（run_command / read_file）和报错后的重读也计 loss（relabel_loss_a10.py），lr 减半。
+# A5 只在最后一步 edit 算 loss → agent 里第一步就 edit_file、编辑成功率 1%。
+base_model: /root/autodl-tmp/models/e4b   # AutoDL；--base-model 可覆盖
+serving_model: gemma-4-e4b-it-qat-w4a16-ct
+model_class: AutoModelForImageTextToText
+enable_thinking: false        # 部署 a15/a16 是 thinking_budget 0
+load_in_4bit: false
+dtype: bfloat16
+max_seq_length: 10240         # 样本最长约 9.5k token
+lora:
+  r: 8                        # 小 adapter：开 LoRA 推理就慢 10–25%，rank 越小越省
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+train:
+  epochs: 1
+  lr: 5.0e-5
+  warmup_ratio: 0.05
+  per_device_batch_size: 1
+  grad_accum: 16
+  gradient_checkpointing: true    # 关掉在第 19 步 OOM（长样本），必须开
+data:
+  train: data/sft_edit/sft_train_a10.jsonl
+output_dir: /root/autodl-tmp/runs/a10_edit_sft_explore
