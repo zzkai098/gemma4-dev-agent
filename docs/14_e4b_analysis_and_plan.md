@@ -1,0 +1,44 @@
+# 14. E4B 深度分析与微调方案（2026-11-27）
+
+## 1. 我们自己的证据
+| 来源 | 结果 |
+|---|---|
+| LB | a06 0.03、a15 **0.05**、a16 0.03（全部在 E4B 的 0.01–0.06 噪声带里） |
+| AutoDL agent 评测（FreshSWE 80 题，打分端同款 vLLM 0.19.1） | a15 底座 20/80；+A5 1/80；+A9 1/80 |
+| A5/A9 失败机理 | 只在 edit 步算 loss → 第一步就 edit（51/51），失败后重发同一调用；离线评测只测"读完之后"那一步，测不出来 |
+| 底座 60 次失败的分解 | 42 次编辑全部成功但改错（定位 / 修法）；14 次编辑失败后重试改上；**4 次因抄写失败没有 patch** |
+| 底座编辑成功率 | 55%（132 次 edit 里 72 次成功）；首次编辑中位第 4 次调用；编辑后 75/109 次接着跑测试 |
+| A1（copy-fix SVD LoRA） | 只在 vLLM 0.34 上离线测过 → 无变化；**没在打分端的 vLLM 0.19.1 上测过** |
+
+## 2. 讨论区的证据（截至 11/27）
+| 帖子 | 关键结论 |
+|---|---|
+| Japan OpenData Lab 760014（1800+ 次试验，E4B） | zero-think 底座 16/114 是最强的；9 代自研系统最好 15/114；31B 蒸馏 SFT 4/20→3/20、加 DPO 1/20；同配置 10 次 11–15（SD 1.5）；pass@5 22.8% vs pass@1 12.9%；`include_thoughts: false` 让工具 JSON 错误 3→132；`max_output_tokens` 4096→2560 让编辑错误 53→121 |
+| Deepak Thanam 761941（1 天前） | E4B 架构改动（fixer+reviewer、先定位、先复现、两次+评审）都不超过底座；找对文件 27–29/40，**约 40% 的 edit_file 因 old_string 不在文件里失败**；T 0 会重复同一个失败编辑；best-of-2 上限约 +2 题；没 submit 也按工作区 diff 评分 |
+| Arn2011 760595 | 83 次失败里 56 次改对了文件；改坏代码 12；py_compile + 相关测试的机械检查本地 8→11（p≈0.45），LB 0.06→0.03（噪声）；copy-fix LoRA 单次 LB 0.06 = 没变化 |
+| Adam Johnson（760595 评论） | ~2000 次 E4B 运行：所有权重侧改动净增约 4 题；prompt 里要求 py_compile 只有 24% 遵守 |
+| Michi 753277 | QAT 版 `per_layer_model_projection` 只有标准版的 1/65 → 抄写丢字符；免训练 SVD LoRA 在 **Kaggle vLLM 0.19.1** 上 18 个抄写输入失败 15→1 |
+| Marco Pereira 759848 | 该 SVD adapter 在他们的小模型提交上"约值 3 题"；**主办方至今未裁定"手工构造的 adapter"是否合规** |
+| TTX / dheerajpiduru / Munal Singh（docs/11） | 轨迹 SFT（蒸馏、RFT）全部持平或更差，共同症状：空 patch 暴涨 |
+
+## 3. 结论
+1. E4B 的单次分数被噪声主导（±2–3 题 / 58）。任何改动的真实收益预计只有 0–3 题，必须用机理指标 + 配对评测判断，不能看单次 LB。
+2. **整条轨迹的 SFT（蒸馏、RFT）全部失败**，包括我们上一版提议的 A11 → 不做。
+3. 唯一有机理、有正面证据的权重侧目标是**抄写**（约 40% 编辑失败；QAT 张量缺陷）。上限不大：底座 80 题里直接卡死 4 题、另有 14 题浪费调用。
+4. A5 失败不是因为"教抄写"错了，而是 loss 盖住了"选哪个工具"的 token（`<|tool_call>call:edit_file{…`）→ 模型学成"每次都 edit"。
+   **修法：loss 只放在 old_string / new_string 的参数内容上**，不碰动作选择 token；离线必须测"第一步"和"失败后"。
+5. 免训练 SVD adapter 有合规风险（未裁定）；用**训练出来的**同类 adapter（只挂 per_layer_model_projection）可以避开这个风险。
+
+## 4. 方案：A12「只教抄写、不教动作」
+| 阶段 | 内容 | 门槛（不过就停） | 费用 |
+|---|---|---|---|
+| 0 本地 | sft_data 支持"只在参数内容上算 loss"（loss_span：old_string / new_string 的值）；离线评测已加 first_step | 单元测试：被计 loss 的 token 解码后只包含参数值 | ¥0 |
+| 1 GPU | 在 vLLM 0.19.1（venv_eval）上离线评测 底座 / A1 / A5：replay、heldout_forced、first_step | A5 的 first_step edit 率必须很高（验证门槛能抓到 A5 的病）；看 A1 在 0.19.1 上是否真的改善抄写 | 约 ¥2 |
+| 2 训练 | A12a：attention r8 + span loss；A12b：per_layer_model_projection LoRA + span loss（若 0.19.1 支持）。各用约 2000 条、1 epoch | first_step edit 率 ≈ 底座；replay 逐字照抄 ≥ 底座 +3 点；heldout_forced 命中提升 | 约 ¥8 |
+| 3 agent | 通过门槛的版本跑同 80 题（底座 20/80 已有） | 编辑成功率明显高于 55%；空 patch 不增加；解决数 ≥ 底座 | 约 ¥4 / 个 |
+| 4 提交 | a17 = a15 + 胜出的 adapter；最终两个提交 = 31B 最佳 + E4B 最佳 | — | 1 次提交 |
+总计约 ¥20–25，约 5 小时。预期：如果有效，LB 上 +0–2 题（噪声内）；风险可控（每一步都有门槛）。
+
+## 5. 不做的事
+- 整条轨迹 SFT / RFT / 蒸馏（社区全负）；多 agent 架构（Deepak、JODL 都没赢）；调长思考（zero-think 最好）；
+  `include_thoughts: false` 或压 `max_output_tokens`（会暴涨工具 JSON / 编辑错误）。
