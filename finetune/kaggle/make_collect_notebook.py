@@ -38,7 +38,7 @@ def cell(src: str, kind: str = "code") -> dict:
     return c
 
 
-def bundle_files(bundle: Path, model: str, lora: bool = False) -> dict[str, str]:
+def bundle_files(bundle: Path, model: str, lora: bool | str = False) -> dict[str, str]:
     files = {}
     for p in sorted(bundle.rglob("*")):
         if p.is_file() and p.suffix in (".yaml", ".yml", ".md", ".py") and "__pycache__" not in p.parts:
@@ -46,8 +46,9 @@ def bundle_files(bundle: Path, model: str, lora: bool = False) -> dict[str, str]
     import re
     files["agent.yaml"] = re.sub(r"(?m)^model:.*$", f"model: {model}", files["agent.yaml"])
     files["agent.yaml"] = re.sub(r"(?m)^adapter:.*\n", "", files["agent.yaml"])  # 默认纯底座
-    if lora:  # 挂 adapters/main_lora（文件在运行时从 --adapter-dataset 拷进来）
-        files["agent.yaml"] = re.sub(r"(?m)^(model:.*)$", r"\1\nadapter: main_lora", files["agent.yaml"], count=1)
+    if lora:  # 挂 adapters/<name>（文件在运行时从 --adapter-dataset 拷进来；lora=True → main_lora）
+        name = lora if isinstance(lora, str) else "main_lora"
+        files["agent.yaml"] = re.sub(r"(?m)^(model:.*)$", rf"\1\nadapter: {name}", files["agent.yaml"], count=1)
     return files
 
 
@@ -82,10 +83,11 @@ def build(a) -> dict:
     if a.bundles:
         variants = {}
         for spec in a.bundles.split(","):
+            # 路径 / 路径:lora（数据集根目录就是 adapter，挂成 main_lora）/ 路径:lora=<名字>（数据集里的 <名字>/ 子目录）
             path, _, flag = spec.partition(":")
-            lora = flag == "lora"
-            variants[Path(path).name + ("+lora" if lora else "")] = {"files": bundle_files(ROOT / path, a.model, lora),
-                                                                      "temp": None, "lora": lora}
+            lora = flag[5:] if flag.startswith("lora=") else (flag == "lora")
+            vname = Path(path).name + (f"+{lora}" if isinstance(lora, str) else ("+lora" if lora else ""))
+            variants[vname] = {"files": bundle_files(ROOT / path, a.model, lora), "temp": None, "lora": lora}
         if any(v["lora"] for v in variants.values()) and not a.adapter_dataset:
             raise SystemExit("有 :lora 变体时必须给 --adapter-dataset")
     else:
@@ -160,9 +162,13 @@ t0 = time.time()
 # LoRA：和评分端一样用 discover_adapters 登记 adapter；enable_lora / max_lora_rank 按 adapter 自动设置
 ADAPTER_SRC, LORA_MANIFEST = None, None
 if any(v.get('lora') for v in VARIANTS.values()):
-    ADAPTER_SRC = next(Path(p).parent for p in glob.glob(f'/kaggle/input/**/{ADAPTER_DS}/**/adapter_config.json', recursive=True))
+    _cfgs = sorted(Path(p).parent for p in glob.glob(f'/kaggle/input/**/{ADAPTER_DS}/**/adapter_config.json', recursive=True))
+    ADAPTER_SRC = _cfgs[0]
     stage = Path('/kaggle/working/lora_stage'); shutil.rmtree(stage, ignore_errors=True)
-    shutil.copytree(ADAPTER_SRC, stage / 'adapters' / 'main_lora', ignore=shutil.ignore_patterns('*.md', 'dataset-metadata.json'))
+    for _n in sorted({v['lora'] for v in VARIANTS.values() if v.get('lora')}, key=str):
+        _name = _n if isinstance(_n, str) else 'main_lora'
+        _src = next(c for c in _cfgs if c.name == _n) if isinstance(_n, str) else ADAPTER_SRC   # 命名 adapter：数据集里的同名子目录
+        shutil.copytree(_src, stage / 'adapters' / _name, ignore=shutil.ignore_patterns('*.md', 'dataset-metadata.json'))
     LORA_MANIFEST = discover_adapters(str(stage), adapter_extensions=ALLOWED_ADAPTER_EXTENSIONS)
     print('LoRA adapters:', {k: getattr(v, 'rank', None) for k, v in LORA_MANIFEST.adapters.items()})
 _ranks = [getattr(v, 'rank', None) or 16 for v in (LORA_MANIFEST.adapters.values() if LORA_MANIFEST else [])]
@@ -440,7 +446,8 @@ def write_bundle(name):
         (folder / rel).parent.mkdir(parents=True, exist_ok=True)
         (folder / rel).write_text(text)
     if VARIANTS[name].get('lora'):
-        shutil.copytree(ADAPTER_SRC, folder / 'adapters' / 'main_lora', ignore=shutil.ignore_patterns('*.md', 'dataset-metadata.json'))
+        _n = VARIANTS[name]['lora']; _name = _n if isinstance(_n, str) else 'main_lora'
+        shutil.copytree(stage / 'adapters' / _name, folder / 'adapters' / _name)
     if VARIANTS[name]['temp'] is not None:
         p = folder / 'configs/sampling.yaml'
         p.write_text(re.sub(r'(?m)^temperature:.*$', f"temperature: {VARIANTS[name]['temp']}", p.read_text()))
