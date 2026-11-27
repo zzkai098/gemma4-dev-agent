@@ -126,3 +126,7 @@ A13b 的 DPO 训练集 / 验证集偏好准确率 → 1.0，但生成几乎不�
 - 抄写准确率的离线 / 状态级提升（+6 pt）被格式退化完全抵消，agent 分数 −8。E4B 提交维持 **a15（base，无 adapter）**。
 - 任何后续 adapter 的评测必须用 **vLLM 的 gemma4 tool parser** 判格式（而不是自写 parser），并把 key/定界符 token 纳入 loss（或只把定界符外的 key 设成 no-loss 但加格式惩罚）。
 - 产物：`outputs/autodl/a13a_realstate_sft`（sha256 de18b5fe…438a0b8a）、`a13b_realstate_dpo`（f144bb6a…12453166）、`outputs/autodl/eval/as_p6*.json`、`outputs/autodl_agent/{e4b_a15_a13a_80,a13_collect360}`、`data/a13/`。
+
+**A13b agent 评测（11/28 补跑，RTX PRO 6000，80 题同机配对）**：base **19/80**，A13b **20/80**（只 A13b 对 6，只 base 对 5 → 噪声）。
+格式没坏（缺参数 4 vs base 9），但 edit 成功率 60.9% → **40.9%**，重复失败调用 25 → 65，没有成功 edit 的题 6 → 11：和 A12a 一样"分数持平、edit 更差"。
+→ 所有 A12/A13 变体都没有可信的 agent 提升，E4B 提交维持 a15。产物：`outputs/autodl_agent/e4b_a15_a13b_80`。
