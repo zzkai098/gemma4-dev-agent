@@ -1,0 +1,134 @@
+{
+ "replay@T0.0": {
+  "base": {
+   "closed": 0.9781,
+   "exact_copy": 0.5469,
+   "accepted": 0.6656,
+   "same_as_recorded": 0.8906
+  },
+  "a9": {
+   "closed": 0.9719,
+   "exact_copy": 0.6156,
+   "accepted": 0.6625,
+   "same_as_recorded": 0.7312
+  }
+ },
+ "replay@T0.2": {
+  "base": {
+   "closed": 0.9781,
+   "exact_copy": 0.5406,
+   "accepted": 0.6594,
+   "same_as_recorded": 0.8781
+  },
+  "a9": {
+   "closed": 0.9719,
+   "exact_copy": 0.6156,
+   "accepted": 0.6656,
+   "same_as_recorded": 0.7219
+  }
+ },
+ "heldout@T0.0": {
+  "base": {
+   "format_ok": 0.7643,
+   "is_edit": 0.0892,
+   "path_ok": 0.0892,
+   "old_found": 0.0764,
+   "old_count": 0.0764,
+   "parse_ok": 0.0764,
+   "sim": 0.0291,
+   "exact": 0.0318,
+   "noop": 0.0,
+   "reward": -0.7657
+  },
+  "a9": {
+   "format_ok": 0.9936,
+   "is_edit": 0.9936,
+   "path_ok": 0.9936,
+   "old_found": 0.8917,
+   "old_count": 0.9045,
+   "parse_ok": 0.8217,
+   "sim": 0.2893,
+   "exact": 0.0318,
+   "noop": 0.1019,
+   "reward": 1.4058
+  }
+ },
+ "heldout@T0.2": {
+  "base": {
+   "format_ok": 0.7516,
+   "is_edit": 0.0764,
+   "path_ok": 0.0764,
+   "old_found": 0.0573,
+   "old_count": 0.0573,
+   "parse_ok": 0.0573,
+   "sim": 0.0218,
+   "exact": 0.0255,
+   "noop": 0.0,
+   "reward": -0.8139
+  },
+  "a9": {
+   "format_ok": 1.0,
+   "is_edit": 1.0,
+   "path_ok": 1.0,
+   "old_found": 0.8344,
+   "old_count": 0.8599,
+   "parse_ok": 0.7898,
+   "sim": 0.2722,
+   "exact": 0.0318,
+   "noop": 0.1019,
+   "reward": 1.3304
+  }
+ },
+ "heldout_forced@T0.0": {
+  "base": {
+   "format_ok": 0.9045,
+   "is_edit": 0.8662,
+   "path_ok": 0.8535,
+   "old_found": 0.2803,
+   "old_count": 0.3057,
+   "parse_ok": 0.2611,
+   "sim": 0.0969,
+   "exact": 0.0255,
+   "noop": 0.1019,
+   "reward": 0.2745
+  },
+  "a9": {
+   "format_ok": 0.9936,
+   "is_edit": 0.9936,
+   "path_ok": 0.9936,
+   "old_found": 0.8917,
+   "old_count": 0.9045,
+   "parse_ok": 0.828,
+   "sim": 0.2942,
+   "exact": 0.0318,
+   "noop": 0.1019,
+   "reward": 1.4114
+  }
+ },
+ "heldout_forced@T0.2": {
+  "base": {
+   "format_ok": 0.8917,
+   "is_edit": 0.8535,
+   "path_ok": 0.828,
+   "old_found": 0.2357,
+   "old_count": 0.2739,
+   "parse_ok": 0.2293,
+   "sim": 0.0778,
+   "exact": 0.0255,
+   "noop": 0.0701,
+   "reward": 0.195
+  },
+  "a9": {
+   "format_ok": 0.9936,
+   "is_edit": 0.9936,
+   "path_ok": 0.9936,
+   "old_found": 0.8535,
+   "old_count": 0.879,
+   "parse_ok": 0.8089,
+   "sim": 0.283,
+   "exact": 0.0382,
+   "noop": 0.1019,
+   "reward": 1.3612
+  }
+ }
+}
