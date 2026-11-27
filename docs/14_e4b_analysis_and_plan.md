@@ -94,3 +94,35 @@
   试跑（评测题轨迹，只看产出）：每次运行约 31 对（修正 73、之后成功 21），丢掉：压缩 98、找不到可靠答案 116。
 - finetune/eval/agent_state_eval.py + data/a13/eval_states.jsonl：479 个真实 agent 编辑状态（成功 268 / 失败 211，
   其中 60 个是重发失败），从 `call:edit_file{` 接着生成参数。评分自检（用原始参数）：成功状态 found 76%，失败 13%。
+
+## 8. A13 执行结果（11/27–28，AutoDL 4090）
+
+**数据**：360 道非评测题 × (base, A12a) 收集 720 条轨迹（80 min）→ 252 个纠错对（later_ok 62 / repaired 190；fidelity 不合格丢 227，无 chosen 433），227 训练 / 25 验证；A13a 再混 1000 条 A12 合成样本。
+
+**agent-state 评测（T=0，从 `call:edit_file{` 续写）**
+
+| 模型 | fail 状态 found（211） | ok 状态 found（268） | first_step edit |
+|---|---|---|---|
+| base | 16.1% | 75.0% | 0% |
+| A12a | 16.6% | 79.5% | — |
+| A13a（真实状态 SFT） | **22.3%** | 75.4% | 0% |
+| A13b（A12a + DPO） | 17.5% | 80.2% | 0% |
+
+A13b 的 DPO 训练集 / 验证集偏好准确率 → 1.0，但生成几乎不变（同 A6：偏好学到了，采样分布没动）。A13a 过门槛，跑 agent 评测。
+
+**agent 评测（80 题，同机同批配对）**：base **19/80**，A13a **11/80**（只 A13a 对 3，只 base 对 11）。
+
+| | base | A13a |
+|---|---|---|
+| edit 调用数 | 187 | 284 |
+| edit 成功率 | 58.3% | **31.7%** |
+| 缺参数错误（`mandatory input parameters are not present`） | 10 | **92** |
+| 重复失败调用 | 17 | 77 |
+| 没有任何成功 edit 的题 | 6 | 21 |
+
+**原因**：A13a 在自由生成时把参数写成 `new_string="…",old_string="…"`（JSON/kwargs 风格）而不是 Gemma 的 `new_string:<|"|>…<|"|>`，vLLM gemma4 parser 把整段解析成一个乱键 → 缺参数 → 模型反复重发。loss_span 只覆盖参数值，key 和定界符 token 不在 loss 里，模型在这些位置的分布被间接带偏；agent-state 评测用的 `parse_tool_call` 比 vLLM parser 宽松，所以 format_ok 99% 没暴露这个问题。
+
+**结论**：
+- 抄写准确率的离线 / 状态级提升（+6 pt）被格式退化完全抵消，agent 分数 −8。E4B 提交维持 **a15（base，无 adapter）**。
+- 任何后续 adapter 的评测必须用 **vLLM 的 gemma4 tool parser** 判格式（而不是自写 parser），并把 key/定界符 token 纳入 loss（或只把定界符外的 key 设成 no-loss 但加格式惩罚）。
+- 产物：`outputs/autodl/a13a_realstate_sft`（sha256 de18b5fe…438a0b8a）、`a13b_realstate_dpo`（f144bb6a…12453166）、`outputs/autodl/eval/as_p6*.json`、`outputs/autodl_agent/{e4b_a15_a13a_80,a13_collect360}`、`data/a13/`。
