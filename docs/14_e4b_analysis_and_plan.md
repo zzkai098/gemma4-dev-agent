@@ -76,3 +76,21 @@
   和离线"刚读完一次就改"的单轮场景差别很大。
 - 结论：A12a 无害（不像 A5），但也没有带来可测的收益；按门槛停在第 3 步，不提交。
 结果：outputs/autodl_agent/e4b_a15_a12a_80/，adapter outputs/autodl/a12{a,b}_*。
+
+## 7. A13 第 0 步（11/27，本地）
+### 重建 agent 输入：逐 token 校验
+- 轨迹每步记录了 prompt_tokens，用它校验重建的上下文。发现 A5/A12 的训练数据和 harness 真实输入有 3 处不一致：
+  1. 工具描述：harness 用 ADK 把整段 docstring 变成工具说明，比我们训练数据里的一句话长约 365 token
+     （真实 JSON 用 ADK 自己的转换代码生成：finetune/data/harness/a15_tools.json）；
+  2. ADK 自动加身份句 `You are an agent. Your internal name is "swe_agent".`（\n\n 接在 system 后）；
+  3. 每步调用工具前，模型会写一段文字，它作为 **reasoning（思考通道）** 留在历史里；合成数据里是空的。
+- 三处都按 harness 处理后：83% 的状态和记录逐 token 一致（只差 1 个 token，疑似 vLLM 多加 BOS）；
+  其余是事件压缩后的状态（重建比记录长约 1 万 token）→ 丢掉。
+- 这三处很可能是"离线提升迁移不到 agent"的原因之一。
+
+### 数据与评测
+- finetune/data/build_a13.py：失败的 edit → chosen = 之后同一块的成功编辑（相似度 ≥0.6），或自动修正
+  （old_string = 读过文本里相似度 ≥0.9 的真实块；new_string 用字符级三方合并：抄写纠正 + 模型意图，冲突就丢）。
+  试跑（评测题轨迹，只看产出）：每次运行约 31 对（修正 73、之后成功 21），丢掉：压缩 98、找不到可靠答案 116。
+- finetune/eval/agent_state_eval.py + data/a13/eval_states.jsonl：479 个真实 agent 编辑状态（成功 268 / 失败 211，
+  其中 60 个是重发失败），从 `call:edit_file{` 接着生成参数。评分自检（用原始参数）：成功状态 found 76%，失败 13%。
