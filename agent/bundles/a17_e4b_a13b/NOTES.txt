@@ -1,0 +1,3 @@
+a17 = a15 + A13b LoRA（attention q/k/v/o, r8；A12a loss_span SFT → 真实 agent 状态 DPO + SFT anchor）。
+本地 80 题配对：base 19 / A13b 20（噪声内）；edit 成功率 61%→41%。见 docs/14 第 8 节。
+adapter sha256 f144bb6a3850fcec1dd64ae09508e827e4cae3ef3b30faa7b31cbc9912453166，数据集 g4da-lora-e4b-a13b。
