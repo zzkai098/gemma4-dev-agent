@@ -1,0 +1,23 @@
+# A12a：只在最后一次 edit 的 old_string / new_string 值上算 loss（relabel_loss_a12.py），attention r8。
+base_model: /root/autodl-tmp/models/e4b   # AutoDL；--base-model 可覆盖
+serving_model: gemma-4-e4b-it-qat-w4a16-ct
+model_class: AutoModelForImageTextToText
+enable_thinking: false        # 部署 a15/a16 是 thinking_budget 0
+load_in_4bit: false
+dtype: bfloat16
+max_seq_length: 10240         # 样本最长约 9.5k token
+lora:
+  r: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+train:
+  epochs: 1
+  lr: 1.0e-4
+  warmup_ratio: 0.05
+  per_device_batch_size: 1
+  grad_accum: 16
+  gradient_checkpointing: true    # 关掉在第 19 步 OOM（长样本），必须开
+data:
+  train: data/sft_edit/sft_train_a12_sub.jsonl
+output_dir: /root/autodl-tmp/runs/a12a_copyspan_attn

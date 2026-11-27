@@ -43,6 +43,38 @@ def _lcp(a: list[int], b: list[int]) -> int:
     return n
 
 
+def _lcs_suffix(a: list[int], b: list[int]) -> int:
+    n = 0
+    for x, y in zip(reversed(a), reversed(b)):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _arg_spans(tok, messages, tools, i, cur, keys, close_tokens: int = 1) -> list[tuple[int, int]]:
+    """第 i 条 assistant 消息里，工具参数 keys 的"值"在 cur（= render(messages[:i+1])）中的 token 区间。
+
+    做法与模板无关：把该参数的值换成空串再渲染一次 → 和 cur 的公共前缀 = 值的起点、公共后缀 = 值之后的部分。
+    区间再往后多包 close_tokens 个 token（Gemma 4 的收尾引号 <|"|>），让模型学会"抄到哪里停"。
+    """
+    import copy
+    out = []
+    for k in keys:
+        args = messages[i]["tool_calls"][0]["function"]["arguments"]
+        if k not in args or not args[k]:
+            continue
+        var = copy.deepcopy(messages[: i + 1])
+        var[i]["tool_calls"][0]["function"]["arguments"][k] = ""
+        v = _ids(tok, var, tools)
+        s = _lcp(v, cur)
+        e = len(cur) - _lcs_suffix(v, cur)
+        if e <= s:
+            raise ValueError(f"cannot locate value of {k!r} in message {i}")
+        out.append((s, min(len(cur), e + close_tokens)))
+    return out
+
+
 def build_example(tok, messages: list[dict], tools: list[dict] | None, max_len: int) -> dict[str, Any] | None:
     full = _ids(tok, messages, tools)
     labels = [IGNORE] * len(full)
@@ -64,8 +96,14 @@ def build_example(tok, messages: list[dict], tools: list[dict] | None, max_len: 
         start = _lcp(pre, cur)
         if start < len(pre) - TAIL_SLACK:  # 差得太多说明不是"生成提示尾巴"的问题，而是模板改写了历史
             raise ValueError(f"generation prompt diverges early at message {i} ({start}/{len(pre)})")
-        for j in range(start, end):
-            labels[j] = full[j]
+        if m.get("loss_span"):   # A12：只在工具参数的值上算 loss（不碰"选哪个工具"的 token）
+            spans = _arg_spans(tok, messages, tools, i, cur, m["loss_span"])
+            for s, e in spans:
+                for j in range(max(s, start), min(e, end)):
+                    labels[j] = full[j]
+        else:
+            for j in range(start, end):
+                labels[j] = full[j]
         n_assist += 1
     if n_assist == 0:
         return None
@@ -115,3 +153,23 @@ if __name__ == "__main__":
     assert "out" not in "".join(chr(t) for t, l in zip(ex["input_ids"], ex["labels"]) if l != IGNORE)
     assert "t|[grep]</assistant>" in learned and "|done</assistant>" in learned
     print("mask self-test OK")
+
+    # loss_span：只学参数值（+ 一个收尾字符），不学工具名 / 其他参数
+    class _FakeTok2(_FakeTok):
+        def apply_chat_template(self, messages, tools=None, tokenize=True, add_generation_prompt=False, **kw):
+            def tc(m):
+                if not m.get("tool_calls"):
+                    return ""
+                f = m["tool_calls"][0]["function"]
+                return "<call>" + f["name"] + "{" + ",".join(f'{k}:"{v}"' for k, v in sorted(f["arguments"].items())) + "}"
+            s = "".join(f"<{m['role']}>{m.get('content', '')}{tc(m)}</{m['role']}>" for m in messages)
+            return [ord(c) for c in s + ("<assistant>" if add_generation_prompt else "")]
+
+    call = {"name": "edit_file", "arguments": {"filepath": "a.py", "new_string": "NEWX", "old_string": "OLDY"}}
+    msgs2 = [{"role": "user", "content": "fix"}, {"role": "assistant", "content": "", "tool_calls": [{"function": call}],
+                                                  "loss_span": ["new_string", "old_string"]}]
+    ex2 = build_example(_FakeTok2(), msgs2, None, 10_000)
+    got = "".join(chr(t) for t, l in zip(ex2["input_ids"], ex2["labels"]) if l != IGNORE)
+    print("loss_span learned:", repr(got))
+    assert got == 'NEWX"OLDY"', got
+    print("loss_span self-test OK")
