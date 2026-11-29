@@ -1,0 +1,1 @@
+a21 = a19a + 修 context-pack 调用格式：prompt 里 skill_name / file_path 的值去掉反引号。依据：a14/a19 全部 8 次评测里 81–93% 的 run_skill_script 调用因模型写出 "scripts/pack.py`,skill_name:" 被 vLLM gemma4 解析器拆坏（Argument 'skill_name' is required），影响 33–63% 的题，平均每题浪费 2–3 次调用；context-pack 实际只在约 30/70 题成功运行。
