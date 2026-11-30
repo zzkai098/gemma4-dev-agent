@@ -41,3 +41,4 @@
 ## E4B SFT r3（2026-11-14）
 数据：E4B 自蒸馏 14 条（FreshSWE 16/167 解决）+ 31B 早编辑（首次编辑 ≤8 调用）17 条 = 31 条 / 45 窗口。
 训练：3 epoch，loss 0.488→0.404→0.371，vLLM Δlogprob 0.10。adapter：zhankaizhang/g4da-lora-e4b-sft-r3。dev 评测待 11/21 配额刷新。
+| 2026-11-30 05:30 | a22_context_pack_repair | 31B | 无 | f7132f8faff5 | fresh70 单次 21/70（同题 a14 16/19，a19a 19/21/22）；时长同 a14 | 同 a14（T0.2） | 待出分 | | 队友的 a14 context-pack 修复版（a21 调用格式、不重试、repo 参数、prompt 规格/验证改写）；ref 59140993 |
