@@ -1,0 +1,21 @@
+a22_context_pack_repair = A14 的执行逻辑修复候选，尚未做模型解题评测。
+
+保持 A14 的模型、T=0.2 / top_p=0.95、thinking_budget=2048、28 次工具 / 8 分钟 / 80 turns。
+原始 a14_context_pack 不改动；本候选包含多项修复，不能用于分别归因每项的增益。
+
+改动：
+1. 首次 run_command 获取 pwd -P 和初始 Git 状态。已有精确源码位置时直接阅读；其余有精确标识符的任务可运行一次 context-pack，显式传入实际 repo。
+2. 采用 a21 的无反引号调用格式；skill 报错或空包后立即回退普通搜索，不重试。该限制由 prompt 表达，不是评分 harness 中的硬计数器。
+3. pack 用 git rev-parse 验证目录，接受 .git 为文件的 worktree；显式 repo 错误时不改搜其他仓库。未传 repo 时兼容 ADK wrapper 的 _orig_cwd，再探 WORKSPACE、/workspace、cwd，不扫描 /tmp。
+4. Git grep rc=1 表示无匹配；其他 Git 非零退出、读文件失败、超时显式报告 CONTEXT_PACK_ERROR 并非零退出。空包与有源码匹配分别标记 CONTEXT_PACK_EMPTY / CONTEXT_PACK_OK。
+5. 每条 Git 命令最多 5 秒，整个 pack 的 Git 调用共享 20 秒期限；记录错误的 cwd/repo/rc/stderr，避免路径错误伪装无匹配。
+6. 保留初始测试配置及 staged 文件，只清理 agent 自己造成的改动。把规格提取与验证改为触发输入、当前行为、期望行为和相关分支，限制定位后的连续翻页。
+
+已完成的本地检查：
+- python -B eval/check_context_pack.py：8 项检查通过，覆盖异目录与空格路径、无匹配、显式错误路径不降级、worktree、模拟 ADK cwd、Git 非零/超时/缺失、源码只读及原配置逐字节一致。
+- python -B agent/tools/validate_bundle.py agent/bundles/a22_context_pack_repair：通过，7 个文件。预算粗算警告与原 A14 相同，未增加预算。
+
+仍需验证：
+- CPU 功能检查和静态 bundle 校验只能验证脚本与打包约束，不能证明模型遵守 prompt、ADK 返回格式、真实后端路径或 resolved 提升。
+- 在真实 subprocess 和 Docker 后端各执行一次已知符号冒烟，确认 CONTEXT_PACK_OK 和正确源码定义。
+- 同一批任务、相同环境与预算，比较 A07、原 A14 和本候选；保留判题输出，并关注 resolved、零补丁、重复 skill、空包和首次编辑耗时。
