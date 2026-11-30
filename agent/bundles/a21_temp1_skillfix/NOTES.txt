@@ -1,1 +1,4 @@
-a21 = a19a + 修 context-pack 调用格式：prompt 里 skill_name / file_path 的值去掉反引号。依据：a14/a19 全部 8 次评测里 81–93% 的 run_skill_script 调用因模型写出 "scripts/pack.py`,skill_name:" 被 vLLM gemma4 解析器拆坏（Argument 'skill_name' is required），影响 33–63% 的题，平均每题浪费 2–3 次调用；context-pack 实际只在约 30/70 题成功运行。
+a21 = a19a + 修 context-pack 调用格式（只改 prompt 第 2 节两行）。
+1) skill_name / file_path 的值去掉反引号：原文 `scripts/pack.py`, 里的 "`," 被模型照抄成字符串结尾，vLLM gemma4 解析器读到下一个 <|"|> 才结束 → file_path="scripts/pack.py`,skill_name:"，skill_name 丢失（已用 vLLM 0.19.1 _parse_gemma4_args 复现）。
+2) 兜底：run_skill_script 报错后不再重试，直接改用搜索。
+依据：a14/a19 共 8 次评测，81–93% 的 run_skill_script 调用报 "Argument 'skill_name' is required"；要么首调成功（201 题），要么一错到底（约 220 题里只有 12 题恢复，125 题连错 ≥6 次）。
