@@ -18,7 +18,7 @@
 | 2026-11-25 00:51 | a15_e4b_lean | E4B | 无 | | — | 同 a07 | **0.05**（≈3/58） | E4B 最好（之前 a02/a06 均 0.03），多 1 题，噪声内 | E4B 精简版（6 工具、thinking 0、短 prompt）；ref 58858337 |
 | 2026-11-26 02:39 | a16_e4b_lines | E4B | 无 | | — | 同 a07 | 待出分 | | a15 + edit-lines skill（行号替换兜底、old_string 必须逐字抄）；ref 58922283 |
 | 2026-11-28 01:36 | a17_e4b_a13b | E4B | A13b（attn r8，数据集 g4da-lora-e4b-a13b，sha f144bb6a…） | | 本地 80 题配对 base 19 / A13b 20 | 同 a07 | 0.05 | 3 | a15 + A13b LoRA（loss-span SFT → 真实 agent 状态 DPO）；ref 59013064 |
-| 2026-11-28 22:27 | a19a_temp1 | 31B | 无 | f30ddc69620e | fresh70 配对：a14 16/19，a19a 19/21（净 +3 / +2） | 同 a14 | 待出分 | | a14 + 官方采样 T1.0 / top_p 0.95 / top_k 64；ref 59071987 |
+| 2026-11-28 22:27 | a19a_temp1 | 31B | 无 | f30ddc69620e | fresh70 配对：a14 16/19，a19a 19/21（净 +3 / +2） | 同 a14 | **Notebook Timeout（超 12 h，无分）** | 本地时长与 a14 无差别，但撞 8 min 上限的题 a19a 平均 45/70 vs a14 40/70；评分端串行，余量被吃光 | a14 + 官方采样 T1.0 / top_p 0.95 / top_k 64；ref 59071987 |
 提交方式：`.venv/bin/python agent/tools/kaggle_submit.py agent/bundles/<bundle> -m "说明"`（推送 notebook → 运行 → 提交输出）。
 查看状态：`.venv/bin/kaggle competitions submissions -c gemma-4-developer-agent`
 
