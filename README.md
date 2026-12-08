@@ -11,7 +11,7 @@ if *all* of its hidden tests pass.
 |---|---|
 | **Final result** | **Private LB 2284 / 7,142 teams (top 32%)**, score 0.15, **+897 places** from public to private |
 | Best single submission | 31B: public 0.17 / private 0.17 · E4B: public 0.05 / private 0.05 |
-| Experiments | 30 agent configurations · 14 LoRA adapters (SFT, distillation, DPO, ORPO, GRPO) · 4,700+ logged agent runs |
+| Experiments | 30 agent configurations · 13 trained LoRA adapters (SFT, distillation, DPO, ORPO, GRPO) + 1 training-free adapter · 4,700+ logged agent runs |
 | Compute | Kaggle 4×L4 · Colab L4 · RTX PRO 6000 96 GB / RTX 4090 (AutoDL) |
 
 <p align="center"><img src="assets/offline_online_gap.png" width="900"></p>
