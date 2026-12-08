@@ -5,3 +5,6 @@ scipy>=1.10
 rank_bm25>=0.2.2
 kaggle>=1.6
 # GPU 侧依赖（Colab / Kaggle）见 finetune/sft/colab_sft.ipynb，不在这里装
+
+# 画 README 图（可选）
+# matplotlib>=3.8
