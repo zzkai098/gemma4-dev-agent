@@ -1,7 +1,7 @@
 # 13. AutoDL 运行记录（E4B 微调横向对比）
 
 机器：AutoDL 西北B区 RTX PRO 6000 Blackwell 96GB ×1，¥8.36/h；镜像 PyTorch 2.8.0 / Python 3.12 / CUDA 12.8。
-SSH：`(removed)`（密钥登录；重新开机后端口可能变）。
+SSH：密钥登录（主机和端口已从公开版本中删去；重新开机后端口可能变）。
 目录：代码 `/root/autodl-tmp/gemma4-dev-agent`（GitHub 只读部署密钥 autodl-readonly），模型 `/root/autodl-tmp/models/{e4b,e4b_w4a16}`，
 运行输出 `/root/autodl-tmp/runs/`，日志 `/root/autodl-tmp/logs/`，vLLM 独立环境 `/root/autodl-tmp/venv_vllm`。
 授权：用户允许在全部完成或卡住 >1 小时时关机（关机前把 adapter 和评测结果下载回本地）；今晚不上传、不提交 Kaggle。

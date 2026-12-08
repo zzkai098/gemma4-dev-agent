@@ -32,4 +32,4 @@ python finetune/kaggle/make_collect_notebook.py --source fresh --fresh-split iss
 
 ## 注意
 - 团队每天只有 1 次提交、同时只能 1 个排队；提交前在群里说一声。
-- 仓库是私有的，比赛规则不允许把代码分享给队外的人。
+- 比赛期间仓库是私有的（规则不允许把代码分享给队外的人）；比赛已于 2026-11-30 结束。

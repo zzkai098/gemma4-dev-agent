@@ -1,0 +1,26 @@
+{
+ "id": "zhankaizhang/g4da-eval-e4b-a15-a20",
+ "title": "g4da-eval-e4b-a15-a20",
+ "code_file": "g4da-eval-e4b-a15-a20.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": false,
+ "machine_shape": "NvidiaL4",
+ "docker_image": "gcr.io/kaggle-private-byod/python@sha256:37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461",
+ "docker_image_pinning_type": "original",
+ "competition_sources": [
+  "gemma-4-developer-agent"
+ ],
+ "dataset_sources": [
+  "metric/gemma-4-developer-agent-wheelhouse",
+  "zbigniewkirchner/gemma-4-agent-local-eval-wheels",
+  "zbigniewkirchner/gemma-4-agent-local-eval-pythons",
+  "moshegolderson/freshswe-py"
+ ],
+ "model_sources": [
+  "google/gemma-4/Other/gemma-4-e4b-it-qat-w4a16-ct/2"
+ ],
+ "kernel_sources": []
+}

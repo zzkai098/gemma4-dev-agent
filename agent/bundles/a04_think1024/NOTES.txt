@@ -1,4 +1,4 @@
-a04 = a03 + Claude Code 借鉴点（docs/06_claude_code_architecture.md 第 9 节），只改 prompt：
+a04 = a03 + 借鉴成熟 coding agent 的设计经验（重复调用检测、先读后改等），只改 prompt：
 1. 同一调用同参数最多 2 次（对应 Claude Code 的重复调用检测；31B 轨迹里有连续 12 次重发）
 2. 出现 budget warning 立刻停止探索，改 + 提交（对应资源背压 reminder）
 3. 开工前写一行 Target/Change/Spec（对应 Plan agent 的 Critical Files；纯文本在 harness 压缩后仍保留）
