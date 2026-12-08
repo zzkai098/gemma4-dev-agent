@@ -1,4 +1,4 @@
-# 用法: make validate B=a00_budgetfit_024   /  make zip B=a00_budgetfit_024
+# Usage: make validate B=a14_context_pack   /  make zip B=a14_context_pack   /  make notebook B=...   /  make budget
 B ?= a00_budgetfit_024
 PY ?= python3
 BUNDLE = agent/bundles/$(B)

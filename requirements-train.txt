@@ -1,0 +1,20 @@
+# Training environment for SFT / DPO / ORPO / GRPO (finetune/).
+# These are the exact versions used for the A5–A13 runs on AutoDL (RTX PRO 6000, CUDA 12.8);
+# see docs/13_autodl_run_log.md.
+#
+# Install PyTorch first, matching your CUDA version, e.g.:
+#   pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+# then:
+#   pip install -r requirements-train.txt
+#
+# Do NOT install vLLM into this environment: these transformers / huggingface-hub versions
+# conflict with the scorer's vLLM 0.19.1 (this broke one of our eval runs). Use a separate
+# environment built from requirements-eval.txt for inference.
+transformers==5.13.1
+peft==0.21.2
+trl==1.19.0
+accelerate==1.15.0
+datasets>=3.0
+pyyaml>=6.0
+# Only for 31B QLoRA (finetune/sft/configs/31b_qlora.yaml):
+# bitsandbytes>=0.45

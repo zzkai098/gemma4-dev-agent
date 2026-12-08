@@ -1,0 +1,13 @@
+# Inference / agent-evaluation environment (eval/, finetune/eval/offline_edit_eval.py).
+# Must match the Kaggle scorer: vLLM 0.19.1 serving gemma-4-*-it-qat-w4a16-ct with TP = #GPUs,
+# gpu_memory_utilization 0.90, max_model_len 32768.
+#
+# The scorer's exact stack (swegemma, adk_submission and a patched vLLM 0.19.1) ships as the
+# competition wheelhouse dataset `metric/gemma-4-developer-agent-wheelhouse`; install from it
+# when possible (see eval/setup_sandbox.md):
+#   pip install --no-index --find-links <wheelhouse_dir> swegemma adk_submission vllm==0.19.1
+#
+# Plain PyPI fallback (no swegemma harness; enough for offline_edit_eval.py):
+vllm==0.19.1
+pyyaml>=6.0
+pandas>=2.0

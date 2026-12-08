@@ -85,6 +85,16 @@ flowchart LR
 
 ### 2.1 Data design: four sources, each with a specific purpose
 
+| Source | Size | Purpose |
+|---|---|---|
+| (1) 31B teacher trajectories | 17 runs → 27 windows | distillation (r1, r3) |
+| (2) E4B self-generated trajectories, rejection-sampled | 501 runs → 52 solved; mixed pool of 83 with 31B runs by r5 | on-distribution SFT (r3–r5) |
+| (3) Mined single-step edits from SWE-rebench | 5,068 samples, 2,135 repos | copy skill (A5, A12), DPO pairs, GRPO prompts |
+| (4) Real agent states, token-exact reconstruction | 720 trajectories → 252 correction pairs | train on the states the agent visits (A13) |
+
+<details>
+<summary><b>Design details for each source</b> (filters, sample types, error taxonomy, hold-out, reconstruction)</summary>
+
 **(1) Teacher distillation (31B → E4B).** The 31B agent ran on the training split (50 tasks × 2 seeds) and solved 28;
 17 runs passed rejection sampling and were cut into 27 training windows.
 
@@ -123,6 +133,8 @@ chosen = the model's own later successful edit of the same block (overlap ≥ 0.
 a ≥0.9-similar span of text the model had actually read, merged with its intended change by a **character-level
 three-way merge** that discards conflicts.
 
+</details>
+
 ### 2.2 Loss design: what the gradient is allowed to see
 
 `finetune/sft/sft_data.py` implements three masking schemes, all **template-agnostic**: for each assistant turn the
@@ -135,9 +147,14 @@ so the masks never depend on special markers in the chat template.
 | `no_loss` steps / masked summaries | assistant turns minus think-less calls and unsupported "fixed it" summaries | r4, r5 | stop imitating loops and false completions |
 | `loss_span` | only the *values* of `old_string` / `new_string` + the closing `<|"|>` | A12, A13 | teach copying without touching action choice |
 
+<details>
+<summary><b>Memory and correctness details</b></summary>
+
 Engineering details that made training fit on one GPU: logits are computed **only at loss positions** and
 cross-entropy is chunked (512 rows) under checkpointing, since Gemma 4's 262k vocabulary makes full fp32 logits
 for 16k tokens about 17 GB. A unit test asserts that the loss-bearing tokens decode to exactly the argument values.
+
+</details>
 
 ### 2.3 SFT: iterating on the design one diagnosis at a time
 
@@ -305,6 +322,10 @@ results/        committed CSVs behind every number and figure in this README
 scripts/        extract_metrics.py (raw logs → results/) · plots/make_figures.py (results/ → assets/)
 docs/           research log in Chinese, 00–16 (index with English summaries: docs/README.md)
 ```
+
+Three environments, kept separate on purpose (the training stack and the scorer's vLLM 0.19.1 have conflicting
+dependencies): `requirements.txt` (laptop: packaging, analysis, figures), `requirements-train.txt` (exact versions
+used for training), `requirements-eval.txt` (vLLM 0.19.1, matching the scorer).
 
 ```bash
 pip install -r requirements.txt
