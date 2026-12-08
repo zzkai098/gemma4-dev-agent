@@ -13,6 +13,7 @@ if *all* of its hidden tests pass.
 | Best single submission | 31B: public 0.17 / private 0.17 · E4B: public 0.05 / private 0.05 |
 | Experiments | 30 agent configurations · 13 trained LoRA adapters (SFT, distillation, DPO, ORPO, GRPO) + 1 training-free adapter · 4,700+ logged agent runs |
 | Compute | Kaggle 4×L4 · Colab L4 · RTX PRO 6000 96 GB / RTX 4090 (AutoDL) |
+| Released adapters | [A12a span-loss SFT](https://huggingface.co/zzkai098/gemma4-e4b-a12a-span-loss-lora) · [A13b real-state DPO](https://huggingface.co/zzkai098/gemma4-e4b-a13b-realstate-dpo-lora) (Hugging Face, 18 MB each) |
 
 ## Summary
 
@@ -220,7 +221,7 @@ reading samples; it was not visible in the reward curve.
 Of the base model's 60 failures on 80 tasks, **42 had every edit succeed** but changed the wrong thing, and only 4
 failed purely because of copying. A perfect copy fix is worth about 2–5 tasks out of 80, or 0–1 on the leaderboard.
 The bottleneck for a 4B agent is **localization and choosing the fix**, which points to process rewards rather than
-more copy training (see [Future work](#6-future-work-an-rl-view)). The final E4B adapter (A13b, real-state DPO)
+more copy training (see [Future work](#6-future-work-an-rl-view)). The final E4B adapter ([A13b, real-state DPO](https://huggingface.co/zzkai098/gemma4-e4b-a13b-realstate-dpo-lora))
 kept the format intact and matched the base model (20 vs 19 / 80; public 0.05).
 
 ## 3. Agent engineering on Gemma-4-31B
@@ -337,8 +338,9 @@ python scripts/plots/make_figures.py                                       # reg
 ```
 
 Training entry points: `finetune/sft/train_sft.py`, `finetune/dpo/train_dpo.py`, `finetune/grpo/train_grpo_edit.py`.
-The exact AutoDL command chain is in `finetune/autodl/run_chain.sh`. Raw trajectories, adapters (18–36 MB each) and
-logs are not in git; their SHA-256 hashes and locations are recorded in `docs/13` and `docs/14`.
+The exact AutoDL command chain is in `finetune/autodl/run_chain.sh`. Two adapters are on Hugging Face ([A12a](https://huggingface.co/zzkai098/gemma4-e4b-a12a-span-loss-lora), [A13b](https://huggingface.co/zzkai098/gemma4-e4b-a13b-realstate-dpo-lora)), with SHA-256 hashes matching `docs/14`.
+Raw trajectories, the other adapters and logs are not in git; their hashes and locations are recorded in `docs/13` and
+`docs/14`.
 
 ### Acknowledgements
 - Yan Li built the a22 context-pack repair and its 70-task evaluation.
