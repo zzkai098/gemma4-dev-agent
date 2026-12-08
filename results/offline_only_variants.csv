@@ -1,0 +1,6 @@
+variant,method,key_metric,base_value,variant_value,verdict,source
+A1,training-free SVD copy-fix LoRA,OOD replay verbatim (%),54.4,54.7,no effect,docs/13_autodl_run_log.md:40-46
+A6,A5 + DPO with rule-generated (off-policy) rejects,heldout_forced old_string hit (%; base=A5),83.4,75.8,worse (McNemar p~0.04); likelihood displacement,docs/13_autodl_run_log.md:91-108
+A7,A5 + single-step GRPO (verifiable edit reward),heldout no-op edits (%; base=A5),7.0,43.3,reward hacking,docs/13_autodl_run_log.md:115-126
+A8,ORPO from base,heldout_forced reward,0.30,-0.21,worse than base,docs/13_autodl_run_log.md:59-67
+A12b,LoRA on per_layer_model_projection + span loss,heldout_forced no-op (%),11.5,28.7,dominated by A12a,docs/14_e4b_analysis_and_plan.md:55-62

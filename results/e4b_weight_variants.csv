@@ -1,0 +1,9 @@
+variant,method,offline_signal,agent_base,agent_variant,n_tasks,variant_only,base_only,lb_public,lb_private,source
+r1,31B->E4B trajectory distillation SFT (LoRA r16 attn),loss 0.61->0.50; 25/41 empty patch,11,9,41,5,7,,,docs/submission_log.md (dev E4B 2026-11-14); docs/03_finetune_plan.md:141-147
+r3,E4B self-distillation + 31B early-edit trajectories SFT,loss 0.488->0.371; empty patch 9->33,20,19,80,6,7,,,docs/submission_log.md:41-43; docs/03_finetune_plan.md:172-176
+r4,filtered self-distillation SFT (long-think filter + no_loss steps),loss 0.758->0.508; empty patch 5->21,26,19,80,2,9,,,docs/03_finetune_plan.md:236-240
+A5,single-step edit SFT (4834 mined samples; LoRA r8 attn),OOD replay verbatim 54.4->60.9; forced hit 28.7->83.4,20,1,80,,,,,docs/13_autodl_run_log.md:72-89;160-172
+A9,A5 + on-policy DPO (2714 pairs from A5's own errors),heldout hit 84.7->89.2 (vs A5),20,1,80,,,,,docs/13_autodl_run_log.md:129-142;160-165
+A12a,loss-span SFT (loss only on old/new_string values),forced hit 28.0->80.3; first-step edit 0%,18,20,80,8,6,,,docs/14_e4b_analysis_and_plan.md:55-72
+A13a,real agent-state SFT (token-exact harness reconstruction),fail-state copy found 16.1->22.3,19,11,80,3,11,,,docs/14_e4b_analysis_and_plan.md:100-126
+A13b,A12a + real agent-state DPO,ok-state copy found 75.0->80.2,19,20,80,6,5,0.05,0.03,docs/14_e4b_analysis_and_plan.md:110-132; kaggle ref 59013064

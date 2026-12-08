@@ -1,0 +1,18 @@
+ref,date,bundle,model,public,private,description
+58240651,2026-11-11 14:18,a00,31B,0.13,0.13,"a00 budgetfit 0.24 replica (baseline, sha b6aa7ad2)"
+58280258,2026-11-12 17:24,a02,E4B,0.03,0.05,a02 e4b + smoke lora r8 (scorer LoRA check)
+58321459,2026-11-13 21:22,a04,31B,0.17,0.12,"a04: a03 prompt fixes + Claude Code lessons (prompt-only, 31B)"
+58348790,2026-11-14 16:12,a05,31B,0.13,0.12,a05: a04 prompt rules + a01 localize/safe-edit skills (31B)
+58383652,2026-11-15 12:10,a06,E4B,0.03,0.01,"a06: E4B base + a04 prompt (small-model baseline, no LoRA)"
+58410346,2026-11-16 01:58,a07,31B,0.17,0.15,"a07: a04 + time fix (thinking 2048, edit by call 10, parser fallback) 31B"
+58458223,2026-11-17 05:54,a08,31B,,,"a08: a07 + issue pinned in system prompt, 40 calls, fast exit (31B)"
+58498149,2026-11-18 06:29,a09,31B,0.13,0.13,"a09: a07 + issue pinned in system prompt + fast exit, 28 calls (31B)"
+58637456,2026-11-20 22:07,a10,31B,0.15,0.12,"a10: a07 - graph tools, cmd timeout 120s, issue-assertion verify rule (31B)"
+58699922,2026-11-22 03:33,a07,31B,0.13,0.17,"a07 resubmit #2 (unchanged, variance check) 31B"
+58752443,2026-11-23 01:44,official,,0.01,0.00,official baseline
+58786071,2026-11-23 16:00,a14,31B,0.17,0.13,a14: a07 + context-pack skill (call 1: defs/body/callers/exports/existing tests) 31B
+58858337,2026-11-25 00:51,a15,E4B,0.05,0.03,"a15: E4B lean (6 tools, thinking 0, short prompt)"
+58922283,2026-11-26 02:39,a16,E4B,0.03,0.03,"a16: a15 + edit-lines skill (line-number replace fallback, verbatim old_string rule) E4B"
+59013064,2026-11-27 17:36,a17,E4B,0.05,0.03,"a17: a15 + A13b LoRA (attn r8, loss-span SFT + real-state DPO) E4B"
+59071987,2026-11-28 22:27,a19a,31B,,,a19a: a14 + official sampling (T1.0 top_p0.95 top_k64) 31B
+59140993,2026-11-30 05:30,a22,31B,0.13,0.13,"a22: a14 + context-pack repair (a21 call format, no-retry, repo arg) T0.2 31B"

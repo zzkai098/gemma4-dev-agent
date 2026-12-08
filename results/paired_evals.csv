@@ -1,0 +1,18 @@
+track,comparison,baseline,variant,n_tasks,variant_only,base_only,note,source
+31B,a01 localize skill,a00,a01,41,4,3,dev split,docs/submission_log.md (dev 31B 2026-11-14)
+31B,a03 prompt fixes,a00,a03,41,4,4,dev split,docs/submission_log.md (dev 31B 2026-11-14)
+31B,a04 coding-agent rules,a00,a04,41,2,4,dev split,docs/submission_log.md (dev 31B 2026-11-14)
+31B,a19a T=1.0 (run 1),a14,a19a,70,6,3,FreshSWE,docs/16_first_principles.md:45-57
+31B,a19a T=1.0 (run 2),a14,a19a,70,5,3,FreshSWE,docs/16_first_principles.md:45-57
+31B,a14 vs itself (control),a14 r1,a14 r2,70,4,1,noise reference,docs/16_first_principles.md:54
+31B,+ drop graph tools,a19a,a19ab,70,2,6,FreshSWE,docs/16_first_principles.md:59-77
+31B,+ arg-format note,a19a,a19ac,70,4,8,FreshSWE,docs/16_first_principles.md:59-77
+31B,+ both,a19a,a19abc,70,2,7,FreshSWE,docs/16_first_principles.md:59-77
+E4B,thinking 2048 (a07 prompt),a04,a07,80,6,11,different runtimes,docs/03_finetune_plan.md:212-218
+E4B,base vs itself (control),base r1,base r2,80,6,8,noise reference,docs/14_e4b_analysis_and_plan.md:72
+E4B,SFT r1,base,r1,41,5,7,weights,docs/submission_log.md
+E4B,SFT r3,base,r3,80,6,7,weights,docs/03_finetune_plan.md:176
+E4B,SFT r4,base,r4,80,2,9,weights,docs/03_finetune_plan.md:239
+E4B,A12a span-loss SFT,base,A12a,80,8,6,weights,docs/14_e4b_analysis_and_plan.md:72
+E4B,A13a real-state SFT,base,A13a,80,3,11,weights,docs/14_e4b_analysis_and_plan.md:113
+E4B,A13b real-state DPO,base,A13b,80,6,5,weights,docs/14_e4b_analysis_and_plan.md:130
