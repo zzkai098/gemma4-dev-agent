@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""单步编辑的自动打分：离线评测和单步 GRPO 共用同一套规则（不跑 agent、不跑测试）。
+"""Automatic scoring of a single edit step: offline evaluation and single-step GRPO share the same rules (no agent, no tests).
 
-score(call, src, path, gold_old, gold_new) → 指标 dict，其中 reward 是 GRPO 用的标量：
-  格式错误 / 不是 edit_file / 改错文件 → -1
-  old_string 在文件里恰好 1 次                      +1      （核心：照抄原文）
-  改后整个文件能 ast.parse                           +0.5   （只在 old_string 命中时）
-  new_string 和正确答案的相似度（difflib，0–1）       +0.5 × sim
-  改后文件和 gold 改后文件完全一样                    +0.5
-  old_string == new_string（没改东西）                -0.5
-parse_tool_call 同时接受 OpenAI 风格的 dict（vLLM 的 tool parser 输出）和 Gemma 4 原始文本
-（<|tool_call>call:NAME{key:<|"|>值<|"|>,...}<tool_call|>）；原始格式要在 AutoDL 上用真实 tokenizer 自检（selftest_render）。
+score(call, src, path, gold_old, gold_new) -> metrics dict, where reward is the scalar used by GRPO:
+  malformed / not edit_file / wrong file                     -> -1
+  old_string occurs exactly once in the file                 +1      (the core skill: copy verbatim)
+  the whole edited file passes ast.parse                     +0.5   (only when old_string matches)
+  similarity of new_string to the gold answer (difflib, 0-1) +0.5 × sim
+  edited file identical to the gold edited file             +0.5
+  old_string == new_string (no change)                      -0.5
+parse_tool_call accepts both OpenAI-style dicts (vLLM tool-parser output) and raw Gemma 4 text
+(<|tool_call>call:NAME{key:<|"|>value<|"|>,...}<tool_call|>); the raw format is self-checked with the real tokenizer on AutoDL (selftest_render).
 
     python finetune/eval/edit_reward.py --selftest data/sft_edit/eval_heldout.jsonl
 """
@@ -25,7 +25,7 @@ STR = '<|"|>'
 
 
 def _parse_gemma_args(body: str) -> dict:
-    """解析 call:NAME{...} 花括号里的参数：key:<|"|>字符串<|"|> 或 key:数字/true/false。"""
+    """Parse the arguments inside the braces of call:NAME{...}: key:<|"|>string<|"|> or key:number/true/false."""
     out, i, n = {}, 0, len(body)
     while i < n:
         m = re.compile(r"\s*,?\s*([A-Za-z_]\w*)\s*:\s*").match(body, i)
@@ -47,8 +47,8 @@ def _parse_gemma_args(body: str) -> dict:
 
 
 def parse_tool_call(x) -> tuple[str, dict] | None:
-    """→ (name, arguments) 或 None（格式坏了）。只取第一个工具调用。"""
-    if isinstance(x, dict):   # OpenAI 风格 message / tool_call
+    """-> (name, arguments) or None (malformed). Only the first tool call is used."""
+    if isinstance(x, dict):   # OpenAI-style message / tool_call
         if "tool_calls" in x:
             x = (x["tool_calls"] or [None])[0]
             if x is None:
@@ -74,7 +74,7 @@ def parse_tool_call(x) -> tuple[str, dict] | None:
             return m.group(1), _parse_gemma_args(body[:end])
         except ValueError:
             return None
-    m = re.search(r'\{.*\}', text, re.S)   # 兜底：纯 JSON
+    m = re.search(r'\{.*\}', text, re.S)   # fallback: plain JSON
     if m:
         try:
             d = json.loads(m.group(0))
@@ -116,7 +116,7 @@ def score(call, src: str, path: str, gold_old: str, gold_new: str) -> dict:
         except (SyntaxError, ValueError):
             pass
         r["exact"] = int(patched == src.replace(gold_old, gold_new, 1))
-        # 相似度比较"改了什么"：把两边都还原成改动后的那一段（各自去掉公共的上下文）
+        # similarity compares "what was changed": reduce both sides to the changed span (stripping their shared context)
         r["sim"] = difflib.SequenceMatcher(None, new.strip(), gold_new.strip()).ratio()
         reward += 0.5 * r["sim"] + 0.5 * r["exact"]
     r["reward"] = reward
@@ -124,7 +124,7 @@ def score(call, src: str, path: str, gold_old: str, gold_new: str) -> dict:
 
 
 def selftest(path: str) -> None:
-    """用评测集自检打分规则：正确答案应拿满分，E4B 式错法应拿 0 分左右。"""
+    """Self-check the scoring rules on the eval set: gold answers should get full marks, E4B-style errors about 0."""
     sys.path.insert(0, "finetune/sft")
     import random
     from make_edit_step_data import corrupt
@@ -132,30 +132,30 @@ def selftest(path: str) -> None:
     good, good_txt, bad = [], [], []
     for ln in open(path):
         s = json.loads(ln)
-        if "messages" in s:   # eval_heldout 格式
+        if "messages" in s:   # eval_heldout format
             msg = s["messages"][-1]
             a = msg["tool_calls"][0]["function"]["arguments"]
             src = s["_src"]
-        else:                 # grpo_train 格式
+        else:                 # grpo_train format
             a = {"filepath": s["path"], "old_string": s["gold_old"], "new_string": s["gold_new"]}
             msg = {"tool_calls": [{"function": {"name": "edit_file", "arguments": a}}]}
             src = s["src"]
         s["_src"] = src
         good.append(score(msg, src, a["filepath"], a["old_string"], a["new_string"])["reward"])
-        # 同一个正确答案用 Gemma 原始文本格式再打一次分（验证文本解析器）
+        # score the same gold answer again in raw Gemma text format (validates the text parser)
         txt = "<|tool_call>call:edit_file{" + ",".join(f"{k}:{STR}{v}{STR}" for k, v in a.items()) + "}<tool_call|>"
         good_txt.append(score(txt, src, a["filepath"], a["old_string"], a["new_string"])["reward"])
         c = corrupt(a["old_string"], a["new_string"], src, a["filepath"], rng)
         if c:
             gemma_text = "<|tool_call>call:edit_file{" + ",".join(f"{k}:{STR}{v}{STR}" for k, v in c[0].items()) + "}<tool_call|>"
             bad.append(score(gemma_text, s["_src"], a["filepath"], a["old_string"], a["new_string"])["reward"])
-    print(f"正确答案：{len(good)} 条，reward 均值 {sum(good)/len(good):.3f}（最大 2.5）")
-    print(f"正确答案（Gemma 原始文本格式）：reward 均值 {sum(good_txt)/len(good_txt):.3f}")
-    print(f"E4B 式错法（Gemma 原始文本格式）：{len(bad)} 条，reward 均值 {sum(bad)/len(bad):.3f}")
+    print(f"gold answers: {len(good)}, mean reward {sum(good)/len(good):.3f} (max 2.5)")
+    print(f"gold answers (raw Gemma text format): mean reward {sum(good_txt)/len(good_txt):.3f}")
+    print(f"E4B-style errors (raw Gemma text format): {len(bad)}, mean reward {sum(bad)/len(bad):.3f}")
 
 
 def selftest_render(tok, sample: dict) -> None:
-    """AutoDL 上用真实 tokenizer 渲染一条正确答案，再用 parse_tool_call 解析回来，确认原始格式解析正确。"""
+    """On AutoDL, render a gold answer with the real tokenizer and parse it back with parse_tool_call to confirm the raw format parses correctly."""
     full = tok.apply_chat_template(sample["messages"], tools=sample["tools"], tokenize=False, enable_thinking=False)
     pre = tok.apply_chat_template(sample["messages"][:-1], tools=sample["tools"], tokenize=False,
                                   add_generation_prompt=True, enable_thinking=False)
@@ -163,10 +163,10 @@ def selftest_render(tok, sample: dict) -> None:
     p = parse_tool_call(completion)
     want = sample["messages"][-1]["tool_calls"][0]["function"]
     ok = p is not None and p[0] == want["name"] and all(p[1].get(k) == v for k, v in want["arguments"].items())
-    print("渲染出的回答：", completion[:600])
-    print("解析结果一致：", ok)
+    print("rendered completion:", completion[:600])
+    print("parse matches:", ok)
     if not ok:
-        raise SystemExit("parse_tool_call 和真实模板对不上，先修解析器")
+        raise SystemExit("parse_tool_call does not match the real template; fix the parser first")
 
 
 if __name__ == "__main__":

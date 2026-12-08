@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
-"""本地评测入口：在 GPU 机器（Colab A100 / Kaggle 4×L4）上用官方 swegemma 跑一个 bundle。
+"""Local evaluation entry point: run a bundle with the official swegemma on a GPU machine (Colab A100 / Kaggle 4×L4).
 
-前置条件（见 eval/setup_sandbox.md）：
-  - 已安装比赛 wheelhouse（swegemma / adk_submission / 打过补丁的 vLLM 0.19.1）
-  - 已有比赛数据：tasks.jsonl、snapshots/、graphs/、embeddings/、wheels/
-  - 已按 scorer-like 方式补齐测试依赖（否则 gold patch 只有 52/129 能通过）
-  - vLLM 服务已经由本脚本或 notebook 启动
+Prerequisites (see eval/setup_sandbox.md):
+  - the competition wheelhouse is installed (swegemma / adk_submission / patched vLLM 0.19.1)
+  - competition data is present: tasks.jsonl, snapshots/, graphs/, embeddings/, wheels/
+  - test dependencies are completed scorer-style (otherwise only 52/129 gold patches pass)
+  - the vLLM server is started by this script or by the notebook
 
     python eval/run_local_eval.py --bundle agent/bundles/a00_budgetfit_024 \
         --data data/competition --split eval/splits/dev.txt --out outputs/eval/a00_seed1.csv \
         --save-trajectories outputs/trajectories/a00_seed1
 
-输出 CSV 列：instance_id, repo, resolved, test_exit_code, patch_chars, tool_calls, duration_seconds
-可选保存每题完整 ADK 事件轨迹（JSON），供 finetune/data/ 生成 SFT 数据。
+Output CSV columns: instance_id, repo, resolved, test_exit_code, patch_chars, tool_calls, duration_seconds
+Optionally saves the full ADK event trajectory (JSON) per task, used by finetune/data/ to build SFT data.
 
-注意：
-- 一个进程只跑一个任务（run_command 是同步工具，并发时一个慢命令会卡住所有任务，导致计时失真）。
-  这里用 --task-index 让外层 shell/notebook 循环调用；或用 --all 串行跑。
-- Evaluator / EvalConfig 的参数照抄官方 Getting Started notebook（ryanholbrook），
-  wheelhouse 升级后如果签名变了，以官方 notebook 为准修改 build_eval_config()。
-- 也可以直接用官方 CLI（HARNESS_README §9）：
+Notes:
+- One task per process (run_command is a synchronous tool; with concurrency one slow command blocks every task and distorts timing).
+  Use --task-index from an outer shell/notebook loop, or --all to run serially.
+- Evaluator / EvalConfig arguments follow the official Getting Started notebook (ryanholbrook);
+  if the signatures change after a wheelhouse upgrade, update build_eval_config() to match the official notebook.
+- The official CLI can also be used directly (HARNESS_README §9):
       swegemma eval --tasks tasks.jsonl --snapshots-dir snapshots --submission-dir <bundle> \
           --results-dir <dir> --sandbox subprocess --task-ids <id1> <id2>
-  它会在 <dir>/traces/trace_<id>.json 写 ATIF 轨迹、patches/、test_outputs/、summary.json。
-  本脚本的优势：读 bundle 自己的 eval_config.yaml、输出统一 CSV、可续跑。
-- scorer 的 vLLM 参数（HARNESS_README §3.1）：TP=4、gpu_memory_utilization=0.90、max_model_len=32768。
+  It writes ATIF trajectories to <dir>/traces/trace_<id>.json, plus patches/, test_outputs/ and summary.json.
+  Advantages of this script: it reads the bundle's own eval_config.yaml, writes a uniform CSV, and can resume.
+- Scorer vLLM parameters (HARNESS_README §3.1): TP=4, gpu_memory_utilization=0.90, max_model_len=32768.
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def build_eval_config(args, models, adapters):
 
 
 def start_server(args):
-    """启动 vLLM（与 scorer 一致：TP=GPU 数，max_model_len 32768，只在有 adapter 时开 LoRA）。"""
+    """Start vLLM (matching the scorer: TP = number of GPUs, max_model_len 32768, LoRA enabled only when there is an adapter)."""
     import torch
     from adk_submission import VllmConfig, VllmServer, discover_adapters
     from adk_submission.discovery import discover_declared_models
@@ -116,7 +116,7 @@ def start_server(args):
 
 
 def dump_trajectory(result, task, out_dir: Path, results_dir: Path) -> None:
-    """保存一题的轨迹：优先拷贝 harness 写的官方 ATIF 轨迹 traces/trace_<id>.json，并附上结果元数据。"""
+    """Save one task's trajectory: prefer copying the official ATIF trajectory traces/trace_<id>.json written by the harness, plus result metadata."""
     out_dir.mkdir(parents=True, exist_ok=True)
     payload = {"instance_id": task.instance_id, "repo": task.repo,
                "problem_statement": getattr(task, "problem_statement", None),
@@ -125,7 +125,7 @@ def dump_trajectory(result, task, out_dir: Path, results_dir: Path) -> None:
     trace = results_dir / "traces" / f"trace_{task.instance_id}.json"
     if trace.is_file():
         payload["atif"] = json.loads(trace.read_text())
-    else:  # 旧版本 swegemma：退回结果对象上的字段
+    else:  # older swegemma: fall back to fields on the result object
         for attr in ("trace", "events", "trajectory", "messages"):
             if hasattr(result, attr):
                 payload["events_repr"] = repr(getattr(result, attr))[:2_000_000]
@@ -138,12 +138,12 @@ def main() -> None:
     ap.add_argument("--bundle", required=True)
     ap.add_argument("--data", default="data/competition")
     ap.add_argument("--model-root", default="/kaggle/input/models/google/gemma-4/other")
-    ap.add_argument("--split", default=None, help="每行一个 instance_id；缺省为全部任务")
+    ap.add_argument("--split", default=None, help="one instance_id per line; defaults to all tasks")
     ap.add_argument("--out", required=True)
     ap.add_argument("--results-dir", default="outputs/eval/results")
     ap.add_argument("--save-trajectories", default=None)
     ap.add_argument("--sandbox", default="subprocess", choices=["subprocess", "docker"])
-    ap.add_argument("--gpu-util", type=float, default=0.90, help="scorer 用 0.90（HARNESS_README §3.1）")
+    ap.add_argument("--gpu-util", type=float, default=0.90, help="the scorer uses 0.90 (HARNESS_README §3.1)")
     a = ap.parse_args()
 
     from swegemma.evaluate import Evaluator

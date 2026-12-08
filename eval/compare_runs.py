@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""配对比较两次本地评测（同一批任务），判断差异是不是噪声。
+"""Paired comparison of two local evaluation runs (same tasks): is the difference noise?
 
     python eval/compare_runs.py outputs/eval/a00_seed1.csv outputs/eval/a01_seed1.csv [--tasks data/competition/tasks.jsonl]
 
-CSV 至少要有 instance_id, resolved 两列（run_local_eval.py 的输出格式）。可选列：
-duration_seconds, tool_calls, edit_rejections。
+The CSVs need at least the instance_id and resolved columns (the run_local_eval.py output format). Optional columns:
+duration_seconds, tool_calls, edit_rejections.
 
-为什么要配对：同一配置跑两次就有约 15% 的任务结果翻转，public LB 上同一配置能差 6 题。
-只看总分会把噪声当成进步。这里输出：
-- 两边的解决数、只有 A 解决 / 只有 B 解决的任务（discordant pairs）
-- 精确 McNemar 检验（二项检验）的 p 值
-- 如果给了 tasks.jsonl：按仓库、按参考补丁大小（≤5 / 6–20 / 21–60 / >60 行）分层
+Why paired: running the same config twice flips about 15% of task outcomes, and the same config can differ by 6 tasks on the public LB.
+Looking only at totals mistakes noise for progress. This prints:
+- solved counts for both sides, and tasks solved only by A / only by B (discordant pairs)
+- the p-value of an exact McNemar test (binomial test)
+- if tasks.jsonl is given: stratified by repo and by reference-patch size (<=5 / 6-20 / 21-60 / >60 lines)
 """
 from __future__ import annotations
 
@@ -57,29 +57,29 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("a")
     ap.add_argument("b")
-    ap.add_argument("--tasks", default=None, help="tasks.jsonl，用于分层（需要 repo 和 patch 字段）")
+    ap.add_argument("--tasks", default=None, help="tasks.jsonl, for stratification (needs repo and patch fields)")
     args = ap.parse_args()
     A, B = load(args.a), load(args.b)
     common = sorted(set(A) & set(B))
     if not common:
-        raise SystemExit("两个 CSV 没有共同的 instance_id")
+        raise SystemExit("the two CSVs share no instance_id")
     only_a = [t for t in common if A[t]["_ok"] and not B[t]["_ok"]]
     only_b = [t for t in common if B[t]["_ok"] and not A[t]["_ok"]]
     both = sum(1 for t in common if A[t]["_ok"] and B[t]["_ok"])
     ra, rb = both + len(only_a), both + len(only_b)
-    print(f"共同任务 {len(common)}:  A 解决 {ra}  |  B 解决 {rb}  |  两边都解决 {both}")
-    print(f"只有 A: {len(only_a)}  只有 B: {len(only_b)}  → 精确 McNemar p = {exact_mcnemar(len(only_a), len(only_b)):.3f}")
-    print("  经验法则：差 ≤3 题或 p > 0.2 基本是噪声；换 seed 再跑一遍再下结论。")
+    print(f"common tasks {len(common)}:  A solved {ra}  |  B solved {rb}  |  both solved {both}")
+    print(f"only A: {len(only_a)}  only B: {len(only_b)}  -> exact McNemar p = {exact_mcnemar(len(only_a), len(only_b)):.3f}")
+    print("  Rule of thumb: a difference of <=3 tasks or p > 0.2 is basically noise; rerun with another seed before concluding.")
     if only_a:
-        print("  只有 A:", ", ".join(only_a[:15]))
+        print("  only A:", ", ".join(only_a[:15]))
     if only_b:
-        print("  只有 B:", ", ".join(only_b[:15]))
+        print("  only B:", ", ".join(only_b[:15]))
 
     for col in ("duration_seconds", "tool_calls", "edit_rejections"):
         va = [float(A[t][col]) for t in common if A[t].get(col) not in (None, "")]
         vb = [float(B[t][col]) for t in common if B[t].get(col) not in (None, "")]
         if va and vb:
-            print(f"{col:>17}: A 平均 {sum(va)/len(va):.1f}   B 平均 {sum(vb)/len(vb):.1f}")
+            print(f"{col:>17}: A mean {sum(va)/len(va):.1f}   B mean {sum(vb)/len(vb):.1f}")
 
     if args.tasks:
         meta = {}
@@ -87,15 +87,15 @@ def main() -> None:
             for line in f:
                 d = json.loads(line)
                 meta[d["instance_id"]] = (d.get("repo", "?"), patch_size(d.get("patch", "") or ""))
-        for name, key in (("仓库", lambda t: meta.get(t, ("?", 0))[0]),
-                          ("参考补丁行数", lambda t: band(meta.get(t, ("?", 0))[1]))):
+        for name, key in (("repo", lambda t: meta.get(t, ("?", 0))[0]),
+                          ("reference patch lines", lambda t: band(meta.get(t, ("?", 0))[1]))):
             g = defaultdict(lambda: [0, 0, 0])
             for t in common:
                 k = key(t)
                 g[k][0] += 1
                 g[k][1] += A[t]["_ok"]
                 g[k][2] += B[t]["_ok"]
-            print(f"\n按{name}分层:  组 | 任务数 | A | B")
+            print(f"\nby {name}:  group | tasks | A | B")
             for k, (n, a, b) in sorted(g.items(), key=lambda x: str(x[0])):
                 print(f"  {k:<28} {n:>4} {a:>4} {b:>4}")
 

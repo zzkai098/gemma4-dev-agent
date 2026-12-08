@@ -1,13 +1,13 @@
-"""把一条 chat 样本（messages + tools）变成 input_ids / labels，只对 assistant 轮算 loss。
+"""Turn one chat sample (messages + tools) into input_ids / labels, with loss only on assistant turns.
 
-不依赖 TRL，也不依赖聊天模板里有没有 {% generation %} 标记，做法与模板无关：
-  对每条 assistant 消息 i：
-    prefix = render(messages[:i], add_generation_prompt=True)   # 到"该 assistant 开口"为止
-    full   = render(messages[:i+1])                              # 包含这条 assistant 消息
-    full 比 prefix 多出来的 token 就是这条 assistant 的内容（含 thinking 和 tool call）→ 计入 loss
-  最终序列 = render(全部 messages)，其余位置 label = -100。
-要求：模板对前缀是"稳定"的（render(messages[:k]) 是 render(messages) 的前缀）。不稳定时会报错并跳过该样本，
-而不是悄悄训练错的标签。
+Independent of TRL and of whether the chat template has {% generation %} markers; the method is template-agnostic:
+  for each assistant message i:
+    prefix = render(messages[:i], add_generation_prompt=True)   # up to "the assistant starts speaking"
+    full   = render(messages[:i+1])                              # including this assistant message
+    the tokens full has beyond prefix are this assistant message (thinking and tool calls included) -> counted in the loss
+  Final sequence = render(all messages); every other position gets label -100.
+Requirement: the template must be prefix-stable (render(messages[:k]) is a prefix of render(messages)). If not, the sample
+is reported and skipped rather than silently trained with wrong labels.
 """
 from __future__ import annotations
 
@@ -16,22 +16,22 @@ from typing import Any
 IGNORE = -100
 
 
-# Gemma 4 模板参数：推理时开着 thinking（enable_thinking 会在 system 开头加思考标记）；
-# preserve_thinking 让带 tool call 的历史轮次保留思考，否则只渲染最后一条 user 之后的思考 → 前缀不稳定 / 丢思考
+# Gemma 4 template arguments: thinking is on at inference (enable_thinking adds a thinking marker at the start of system);
+# preserve_thinking keeps the thinking of earlier tool-call turns; otherwise only thinking after the last user turn is rendered -> unstable prefixes / lost thinking
 TEMPLATE_KWARGS = {"enable_thinking": True, "preserve_thinking": True}
 
 
 def _ids(tok, messages, tools, add_generation_prompt=False) -> list[int]:
     out = tok.apply_chat_template(messages, tools=tools, tokenize=True,
                                   add_generation_prompt=add_generation_prompt, **TEMPLATE_KWARGS)
-    if isinstance(out, dict) or hasattr(out, "keys"):  # BatchEncoding（transformers 5 可能返回）
+    if isinstance(out, dict) or hasattr(out, "keys"):  # BatchEncoding (transformers 5 may return one)
         out = out["input_ids"]
     if out and isinstance(out[0], list):
         out = out[0]
     return list(out)
 
 
-TAIL_SLACK = 24  # 允许的尾部差异（token；字符级测试时约等于一个特殊标记串的长度）
+TAIL_SLACK = 24  # allowed tail difference (tokens; in the char-level self-test roughly the length of one special-token string)
 
 
 def _lcp(a: list[int], b: list[int]) -> int:
@@ -53,10 +53,10 @@ def _lcs_suffix(a: list[int], b: list[int]) -> int:
 
 
 def _arg_spans(tok, messages, tools, i, cur, keys, close_tokens: int = 1) -> list[tuple[int, int]]:
-    """第 i 条 assistant 消息里，工具参数 keys 的"值"在 cur（= render(messages[:i+1])）中的 token 区间。
+    """Token span, inside cur (= render(messages[:i+1])), of the *values* of the given tool-argument keys in assistant message i.
 
-    做法与模板无关：把该参数的值换成空串再渲染一次 → 和 cur 的公共前缀 = 值的起点、公共后缀 = 值之后的部分。
-    区间再往后多包 close_tokens 个 token（Gemma 4 的收尾引号 <|"|>），让模型学会"抄到哪里停"。
+    Template-agnostic: re-render with that value replaced by an empty string -> common prefix with cur = start of the value, common suffix = what follows it.
+    The span is extended by close_tokens tokens (Gemma 4's closing quote <|"|>) so the model learns "where to stop copying".
     """
     import copy
     out = []
@@ -82,21 +82,21 @@ def build_example(tok, messages: list[dict], tools: list[dict] | None, max_len: 
     for i, m in enumerate(messages):
         if m["role"] != "assistant":
             continue
-        if m.get("no_loss"):  # r4：无思考就调用工具的步只作上下文、不计 loss（r3 学到"文本后无思考连发调用"→ 死循环）
+        if m.get("no_loss"):  # r4: tool-call steps without thinking are context only, no loss (r3 learned "fire calls without thinking after text" -> infinite loops)
             continue
         pre = _ids(tok, messages[:i], tools, add_generation_prompt=True)
         cur = _ids(tok, messages[: i + 1], tools)
-        # 终点 = cur 与 full 的最长公共前缀。通常 cur 就是 full 的前缀；但连续两条 assistant（先正文、再工具调用）
-        # 会被模板并进同一个 model 轮，cur 末尾的 "<turn|>\n" 在 full 里不存在 → 允许尾部差几个 token
+        # End = longest common prefix of cur and full. Usually cur is a prefix of full, but two consecutive assistant messages (text, then a tool call)
+        # are merged by the template into one model turn, so the trailing "<turn|>\n" of cur does not exist in full -> allow a few tokens of tail difference
         end = _lcp(cur, full)
         if end < len(cur) - TAIL_SLACK:
             raise ValueError(f"chat template is not prefix-stable at message {i} ({end}/{len(cur)})")
-        # 起点 = pre 与 cur 的最长公共前缀。通常 pre 就是 cur 的前缀；但 Gemma 4 开 thinking 时，
-        # 工具返回后的生成提示以 "<|channel>thought\n" 结尾，而没有思考的 assistant 消息不会渲染它
+        # Start = longest common prefix of pre and cur. Usually pre is a prefix of cur, but with Gemma 4 thinking on,
+        # the generation prompt after a tool response ends with "<|channel>thought\n", which an assistant message without thinking does not render
         start = _lcp(pre, cur)
-        if start < len(pre) - TAIL_SLACK:  # 差得太多说明不是"生成提示尾巴"的问题，而是模板改写了历史
+        if start < len(pre) - TAIL_SLACK:  # too large a gap means the template rewrote history, not a generation-prompt tail issue
             raise ValueError(f"generation prompt diverges early at message {i} ({start}/{len(pre)})")
-        if m.get("loss_span"):   # A12：只在工具参数的值上算 loss（不碰"选哪个工具"的 token）
+        if m.get("loss_span"):   # A12: loss only on tool-argument values (never on the "which tool" tokens)
             spans = _arg_spans(tok, messages, tools, i, cur, m["loss_span"])
             for s, e in spans:
                 for j in range(max(s, start), min(e, end)):
@@ -107,7 +107,7 @@ def build_example(tok, messages: list[dict], tools: list[dict] | None, max_len: 
         n_assist += 1
     if n_assist == 0:
         return None
-    if len(full) > max_len:  # 保留开头（system + issue）和结尾：截掉中间不行，直接截尾并保证仍有 assistant token
+    if len(full) > max_len:  # keep the start (system + issue) and the end: cutting the middle breaks things, so truncate the tail and make sure assistant tokens remain
         full, labels = full[:max_len], labels[:max_len]
         if all(l == IGNORE for l in labels):
             return None
@@ -127,9 +127,9 @@ class PadCollator:
                 "attention_mask": pad("attention_mask", 0)}
 
 
-# ---------------- 本地自测（不需要真实 tokenizer） ----------------
+# ---------------- local self-test (no real tokenizer needed) ----------------
 class _FakeTok:
-    """极简"模板"：每条消息渲染成 <role> + 内容字符 + </role>，token = 字符码。"""
+    """Minimal "template": each message renders as <role> + content characters + </role>; tokens = character codes."""
 
     def apply_chat_template(self, messages, tools=None, tokenize=True, add_generation_prompt=False, **kw):
         s = "".join(f"<{m['role']}>{m.get('reasoning', '')}|{m.get('content', '')}{m.get('tool_calls', '')}</{m['role']}>"
@@ -154,7 +154,7 @@ if __name__ == "__main__":
     assert "t|[grep]</assistant>" in learned and "|done</assistant>" in learned
     print("mask self-test OK")
 
-    # loss_span：只学参数值（+ 一个收尾字符），不学工具名 / 其他参数
+    # loss_span: learn only the argument values (+ one closing character), not the tool name / other arguments
     class _FakeTok2(_FakeTok):
         def apply_chat_template(self, messages, tools=None, tokenize=True, add_generation_prompt=False, **kw):
             def tc(m):

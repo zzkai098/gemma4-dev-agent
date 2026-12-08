@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""agent 场景抄写评测：在真实 agent 轨迹里每一次 edit_file 的那个状态（上下文按 harness 精确重建，build_a13.py --mode eval），
-让模型从 `call:edit_file{` 接着写参数，看 old_string 能不能在它当时读过的文本里找到。
+"""Copy evaluation in the agent setting: at every edit_file state of real agent trajectories (context rebuilt exactly as the harness does, build_a13.py --mode eval),
+the model continues the arguments from `call:edit_file{` and we check whether old_string can be found in the text it had read at that point.
 
-  fail 状态（原轨迹里这次编辑失败了）：found 越高 = 修好了越多
-  ok 状态（原轨迹里这次编辑成功了）：found 不能掉 = 没有把原来会的弄坏
-离线评测（replay / heldout_forced）测的是"刚读完一次就改"的单轮场景，测不出 A12a 在 agent 里没改善；这个评测补上。
+  fail states (this edit failed in the original trajectory): higher found = more errors fixed
+  ok states (this edit succeeded in the original trajectory): found must not drop = nothing that already worked was broken
+The offline evals (replay / heldout_forced) test the single-turn "edit right after one read" case and could not show that A12a did not improve in the agent; this eval fills that gap.
 
     $VPY finetune/eval/agent_state_eval.py --model /root/autodl-tmp/models/e4b_w4a16 \
         --states data/a13/eval_states.jsonl --adapters a12a=/root/autodl-tmp/runs/a12a_copyspan_attn --out /root/autodl-tmp/eval/as.json

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""离线评测：同一批题上比较底座和各个 adapter 的"改代码这一步"（vLLM 批量生成，不跑 agent）。
+"""Offline evaluation: compare the base model and each adapter on the "edit the code" step over the same tasks (batched vLLM generation, no agent).
 
-两个评测集：
-  replay   公开的 320 条 E4B 真实 edit_file 调用（ozgung/g4-weight-edit-replay，101 题 / 69 仓库）。
-           输入 = 当时的完整 prompt + 模型自己写到 old_string 开头的前缀，让模型续写 old_string，
-           看它能不能在当时的文件里命中（底座公开基线：命中 69%，逐字照抄 56%）。
-           注意：prompt 里是对方的 system prompt、开思考，和我们 a15 的部署不同 → 只看"抄写能力"本身。
-  heldout  我们留出仓库的 a 类样本（edit_convert.py → eval_heldout.jsonl），a15 prompt、thinking 0，
-           让模型生成完整的 edit_file，用 edit_reward.score 打分（命中率 / 改后可解析 / 和正确答案相似度）。
+Two eval sets:
+  replay   320 public real E4B edit_file calls (ozgung/g4-weight-edit-replay, 101 tasks / 69 repos).
+           Input = the full prompt at that time + the model's own prefix up to the start of old_string; the model continues old_string
+           and we check whether it matches the file at that time (public base-model baseline: match 69%, verbatim copy 56%).
+           Note: the prompt uses the other team's system prompt with thinking on, unlike our a15 deployment -> this measures copying ability only.
+  heldout  "a"-type samples from our held-out repos (edit_convert.py -> eval_heldout.jsonl), a15 prompt, thinking 0;
+           the model generates a full edit_file, scored by edit_reward.score (match rate / edited file parses / similarity to gold).
 
     python finetune/eval/offline_edit_eval.py --model /root/autodl-tmp/models/e4b \
         --adapters a5=/root/autodl-tmp/runs/a5_edit_sft a1=outputs/adapters/copyfix_r128 \
         --replay-dir data/external/replay --heldout data/sft_edit/eval_heldout.jsonl --out /root/autodl-tmp/eval/offline.json
-每个 adapter 两次采样：greedy（temperature 0）+ 部署温度 0.2。
+Two samples per adapter: greedy (temperature 0) + the deployment temperature 0.2.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def replay_score(gen: str, r: dict) -> dict:
     closed = STR in gen
     old = gen.split(STR)[0]
     n = r["file"].count(old) if old else 0
-    # harness 命中不了时还会试一次反转义（\\n → 换行等），这里同样算"命中"，但单独统计逐字照抄
+    # when the harness fails to match it also tries unescaping (\\n -> newline etc.); counted as a "match" here too, but verbatim copy is tracked separately
     unesc = old.encode().decode("unicode_escape", errors="ignore") if "\\" in old else old
     return {"closed": int(closed), "exact_copy": int(n == 1), "accepted": int(n == 1 or (unesc != old and r["file"].count(unesc) == 1)),
             "same_as_recorded": int(old == r["old_string"])}
@@ -58,7 +58,7 @@ def main() -> None:
     ap.add_argument("--heldout", default=None)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-model-len", type=int, default=32768)
-    ap.add_argument("--limit", type=int, default=0, help="每个评测集最多多少条（调试用）")
+    ap.add_argument("--limit", type=int, default=0, help="max items per eval set (for debugging)")
     a = ap.parse_args()
 
     from vllm import LLM, SamplingParams
@@ -84,9 +84,9 @@ def main() -> None:
         prompts = [tok.apply_chat_template(s["messages"][:-1], tools=s["tools"], tokenize=False,
                                            add_generation_prompt=True, enable_thinking=False) for s in ho]
         sets.append(("heldout", prompts, ho, 1024, ["<tool_call|>"]))
-        # 强制改代码：预填 edit_file 调用的开头，只测"改的时候抄得对不对"，不受"这一步该不该改"影响
+        # forced edit: prefill the start of the edit_file call to test only "is the copy right when editing", independent of "should it edit now"
         sets.append(("heldout_forced", [p + FORCED for p in prompts], ho, 1024, ["<tool_call|>"]))
-        # 第一步：只给 system + 题目（还没读任何文件），看先探索还是直接改（A5 在 agent 里第一步 edit 51/51 → 全挂）
+        # first step: only system + issue (no file read yet) - does the model explore or edit right away? (A5 edited at step 1 in 51/51 agent runs -> all failed)
         first = [tok.apply_chat_template(s["messages"][:2], tools=s["tools"], tokenize=False,
                                          add_generation_prompt=True, enable_thinking=False) for s in ho]
         sets.append(("first_step", first, ho, 512, ["<tool_call|>"]))
@@ -99,7 +99,7 @@ def main() -> None:
                 outs = llm.generate(prompts, SamplingParams(temperature=t, max_tokens=max_tok, stop=stop,
                                                             include_stop_str_in_output=True, seed=0,
                                                             skip_special_tokens=False), lora_request=lora)
-                # skip_special_tokens=False：<|"|>、<tool_call|> 是特殊标记，默认会被去掉 → 停不下来、解析不到
+                # skip_special_tokens=False: <|"|> and <tool_call|> are special tokens and would be stripped by default -> generation never stops, nothing parses
                 agg = collections.defaultdict(float)
                 for it, o in zip(items, outs):
                     g = o.outputs[0].text

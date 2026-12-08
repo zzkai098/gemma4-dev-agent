@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""E4B LoRA DPO（TRL DPOTrainer），输入 = prepare_dpo.py 的输出（对话格式或已渲染的字符串格式）。
+"""E4B LoRA DPO (TRL DPOTrainer). Input = output of prepare_dpo.py (conversational or pre-rendered string format).
 
     python finetune/dpo/train_dpo.py --config finetune/dpo/configs/e4b_dpo.yaml \
         --train data/dpo/prepared/train.jsonl --eval data/dpo/prepared/eval.jsonl --out outputs/adapters/e4b_dpo_v1
 
-- 没有 --sft-adapter 时直接在基础模型上新建 LoRA（我们的 SFT 都比基础模型差，参考模型就用基础模型）。
-  PEFT 下 ref_model=None，TRL 用"关掉 adapter 的模型"当参考，省一份显存。
-- 对话格式的输入在这里用 tokenizer 渲染成字符串（enable_thinking 跟部署一致：a15/a16 是 thinking 0 → False），
-  然后按 token 长度过滤，不靠 TRL 的截断（截掉 prompt 开头会丢 system / 题面）。
-- 盯的指标：rewards/accuracies、rewards/margins，以及 logps/chosen 不能一路往下掉（那是在学坏）。
-- --dry-run：只渲染、统计长度，不加载模型（Colab 上先跑一次确认模板）。
+- Without --sft-adapter a new LoRA is created on the base model (all our SFT adapters were worse than base, so base is the reference).
+  With PEFT, ref_model=None and TRL uses "the model with the adapter disabled" as the reference, saving one model copy of memory.
+- Conversational inputs are rendered to strings here with the tokenizer (enable_thinking matches deployment: a15/a16 use thinking 0 -> False),
+  then filtered by token length instead of relying on TRL truncation (cutting the start of the prompt would drop system / issue).
+- Metrics to watch: rewards/accuracies, rewards/margins, and logps/chosen must not keep falling (that means it is learning the wrong thing).
+- --dry-run: render and count lengths only, without loading the model (run once on Colab to confirm the template).
 """
 from __future__ import annotations
 
@@ -57,17 +57,17 @@ def main() -> None:
     ap.add_argument("--sft-adapter", default=None)
     ap.add_argument("--max-steps", type=int, default=-1)
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--base-model", default=None, help="覆盖 config 里的 base_model（Colab 上下载到的路径）")
-    ap.add_argument("--max-length", type=int, default=None, help="覆盖 dpo.max_length（L4 24GB 用 6144）")
-    ap.add_argument("--lr", type=float, default=None, help="覆盖 dpo.lr")
-    ap.add_argument("--epochs", type=float, default=None, help="覆盖 dpo.epochs")
-    ap.add_argument("--beta", type=float, default=None, help="覆盖 dpo.beta")
-    ap.add_argument("--save-steps", type=int, default=0, help=">0 时每 N 步存 checkpoint 到 --out（放 Drive 上可防断线）")
+    ap.add_argument("--base-model", default=None, help="override base_model in the config (the download path on Colab)")
+    ap.add_argument("--max-length", type=int, default=None, help="override dpo.max_length (6144 on a 24 GB L4)")
+    ap.add_argument("--lr", type=float, default=None, help="override dpo.lr")
+    ap.add_argument("--epochs", type=float, default=None, help="override dpo.epochs")
+    ap.add_argument("--beta", type=float, default=None, help="override dpo.beta")
+    ap.add_argument("--save-steps", type=int, default=0, help="if >0, save a checkpoint to --out every N steps (put it on Drive to survive disconnects)")
     ap.add_argument("--eval-steps", type=int, default=None)
-    ap.add_argument("--resume", action="store_true", help="从 --out 里最新的 checkpoint 继续")
-    ap.add_argument("--keep-all", action="store_true", help="保留全部 checkpoint（多 epoch 训练后按 eval 挑最好的）")
+    ap.add_argument("--resume", action="store_true", help="resume from the latest checkpoint in --out")
+    ap.add_argument("--keep-all", action="store_true", help="keep all checkpoints (pick the best by eval after multi-epoch training)")
     ap.add_argument("--sft-weight", type=float, default=0.0,
-                    help=">0 时在 DPO loss 上加 chosen 的 SFT 项（RPO / Agentic-DPO 的 SFT 锚定），防止 chosen 概率被一起压低")
+                    help="if >0, add an SFT term on chosen to the DPO loss (SFT anchor as in RPO / Agentic-DPO) so chosen probabilities are not pushed down too")
     a = ap.parse_args()
     cfg = yaml.safe_load(Path(a.config).read_text())
     dc = cfg["dpo"]
@@ -101,7 +101,7 @@ def main() -> None:
     import torch
     import peft.import_utils
     import peft.tuners.lora.torchao as _pt
-    peft.import_utils.is_torchao_available = _pt.is_torchao_available = lambda: False  # 见 train_sft.py
+    peft.import_utils.is_torchao_available = _pt.is_torchao_available = lambda: False  # see train_sft.py
     import transformers
     from datasets import Dataset
     from peft import LoraConfig, PeftModel, get_peft_model
@@ -115,14 +115,14 @@ def main() -> None:
     base = getattr(transformers, cfg.get("model_class", "AutoModelForImageTextToText")).from_pretrained(
         cfg["base_model"], dtype=torch.bfloat16, quantization_config=quant, attn_implementation="sdpa", device_map="auto")
     base.config.use_cache = False
-    # 与 train_sft.py 相同：非重入式检查点 + 输入需要梯度（PEFT 冻结了嵌入层，否则检查点内没有梯度）
+    # Same as train_sft.py: non-reentrant checkpointing + inputs require grad (PEFT freezes the embeddings, otherwise no grad inside checkpoints)
     base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     base.enable_input_require_grads()
     if a.sft_adapter:
         model = PeftModel.from_pretrained(base, a.sft_adapter, is_trainable=True)
     else:
         lc = cfg["lora"]
-        # 只挂语言模型的线性层（多模态类里还有视觉 / 音频塔，同名模块不能挂）
+        # attach only to the language model's linear layers (the multimodal class also has vision / audio towers with same-named modules)
         targets = rf".*language_model.*\.({'|'.join(lc['target_modules'])})$"
         model = get_peft_model(base, LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"],
                                                 target_modules=targets, task_type="CAUSAL_LM"))
@@ -134,10 +134,10 @@ def main() -> None:
         per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=dc["grad_accum"],
         warmup_ratio=dc.get("warmup_ratio", 0.1), lr_scheduler_type="cosine",
         gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
-        # 模型已按 bf16 加载；开 bf16 自动混合精度会多拷一份 fp32 logits，L4 上 SFT 因此 OOM（见 train_sft.py）
+        # The model is loaded in bf16; bf16 autocast would make an extra fp32 copy of the logits, which made SFT OOM on L4 (see train_sft.py)
         bf16=bool(dc.get("amp_bf16", False)),
         max_length=dc["max_length"], max_prompt_length=None, truncation_mode="keep_start",
-        # 只对 chosen / rejected 部分算 logits：词表 262k，整段 6k token 的 logits 就有 3 GB
+        # compute logits only for the chosen / rejected parts: with a 262k vocabulary, logits for a 6k-token sequence are 3 GB
         use_logits_to_keep=True,
         logging_steps=1 if a.max_steps > 0 else 2,
         eval_strategy="steps" if eval_rows else "no", eval_steps=dc.get("eval_steps", 10),
@@ -146,18 +146,18 @@ def main() -> None:
         precompute_ref_log_probs=dc.get("precompute_ref", False),
     )
     fields = {f.name for f in dataclasses.fields(DPOConfig)}
-    if a.sft_weight > 0:   # 不同 TRL 版本的写法：老版本 rpo_alpha；新版本 loss_type 列表 + loss_weights
+    if a.sft_weight > 0:   # differs by TRL version: older versions use rpo_alpha; newer ones use a loss_type list + loss_weights
         if "rpo_alpha" in fields:
             want["rpo_alpha"] = a.sft_weight
         elif "loss_weights" in fields:
             want["loss_type"] = ["sigmoid", "sft"]
             want["loss_weights"] = [1.0, a.sft_weight]
         else:
-            raise SystemExit("这个 TRL 版本不支持 DPO + SFT 组合 loss")
-        print("DPO + SFT 锚定:", {k: want[k] for k in ("rpo_alpha", "loss_type", "loss_weights") if k in want})
+            raise SystemExit("this TRL version does not support a combined DPO + SFT loss")
+        print("DPO + SFT anchor:", {k: want[k] for k in ("rpo_alpha", "loss_type", "loss_weights") if k in want})
     dropped = sorted(k for k in want if k not in fields)
     if dropped:
-        print("DPOConfig 不支持（这个 TRL 版本），已忽略:", dropped)
+        print("not supported by DPOConfig in this TRL version, ignored:", dropped)
     args = DPOConfig(**{k: v for k, v in want.items() if k in fields})
     trainer = DPOTrainer(model=model, ref_model=None, args=args, train_dataset=Dataset.from_list(train_rows),
                          eval_dataset=Dataset.from_list(eval_rows) if eval_rows else None, processing_class=tok)

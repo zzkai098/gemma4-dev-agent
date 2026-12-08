@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""A13：从真实 agent 轨迹构造"抄写纠错"数据（训练）和 agent 场景抄写评测集（评测）。
+"""A13: build "copy-correction" data (training) and the agent-state copy eval set (evaluation) from real agent trajectories.
 
-上下文完全按 harness 重建（docs/14 第 7 节）：真实工具 JSON（finetune/data/harness/a15_tools.json）、
-ADK 身份句、每步调用前的文字作为 reasoning 进历史；用轨迹记录的 prompt_tokens 校验，对不上（压缩过）的状态丢掉。
+Context is rebuilt exactly as the harness does (docs/14 section 7): real tool JSON (finetune/data/harness/a15_tools.json),
+the ADK identity line, and the pre-call text of each step kept as reasoning in history; validated against the logged prompt_tokens, and mismatching (compacted) states are dropped.
 
-  训练（--mode train）：每个失败的 edit_file 状态 →
-      chosen = 同一文件之后第一次成功的编辑（模型自己后来的正确写法），且它的 old_string 和失败那次的目标区域重叠；
-               没有的话，若失败的 old_string 和读过的文本里某段相似度 ≥ 0.9，且 new_string 能干净地迁移 → 修正版
-      rejected = 失败的那次调用
-      输出 {prompt: messages, tools, chosen: [assistant msg], rejected: [assistant msg], meta}（DPO / SFT 共用；
-      SFT 用 chosen，loss_span = [new_string, old_string]）
-  评测（--mode eval）：失败和成功的 edit 状态 → {prompt_text（到 `call:edit_file{` 为止）, ref_texts（读过的文本）, ok, meta}
+  train (--mode train): for each failed edit_file state ->
+      chosen = the first later successful edit of the same file (the model's own later correct version) whose old_string overlaps the failed target region;
+               otherwise, if the failed old_string has a >= 0.9 similar span in the text read and new_string transfers cleanly -> a repaired version
+      rejected = the failed call
+      output {prompt: messages, tools, chosen: [assistant msg], rejected: [assistant msg], meta} (shared by DPO / SFT;
+      SFT uses chosen with loss_span = [new_string, old_string])
+  eval (--mode eval): failed and successful edit states -> {prompt_text (up to `call:edit_file{`), ref_texts (text read), ok, meta}
 
     python finetune/data/build_a13.py --mode train --traces DIR... --out data/a13/train.jsonl
     python finetune/data/build_a13.py --mode eval  --traces DIR... --out data/a13/eval_states.jsonl
@@ -49,7 +49,7 @@ def asst(text: str, args: dict) -> dict:
 
 
 def merge3(base: str, a: str, b: str) -> str | None:
-    """字符级三方合并：base→a 的改动（抄写纠正）和 base→b 的改动（模型想做的修改）合在一起；有重叠就放弃。"""
+    """Character-level three-way merge: combine the base->a change (copy correction) with the base->b change (the intended edit); give up on overlap."""
     def edits(x, y):
         return [(i1, i2, y[j1:j2]) for t, i1, i2, j1, j2 in difflib.SequenceMatcher(None, x, y, autojunk=False).get_opcodes()
                 if t != "equal"]
@@ -57,7 +57,7 @@ def merge3(base: str, a: str, b: str) -> str | None:
     for s1, e1, _ in ea:
         for s2, e2, _ in eb:
             if s1 < e2 and s2 < e1 or (s1 == e1 == s2 == e2) or (s1 == s2 and (s1 == e1 or s2 == e2)):
-                return None   # 两边改了同一处 → 分不清是抄错还是想改
+                return None   # both sides changed the same spot -> cannot tell a copy error from an intended change
     out, pos = [], 0
     for s, e, rep in sorted(ea + eb, key=lambda x: (x[0], x[1])):
         out.append(base[pos:s]); out.append(rep); pos = e
@@ -66,9 +66,9 @@ def merge3(base: str, a: str, b: str) -> str | None:
 
 
 def transfer_new(wrong_old: str, new: str, right_old: str) -> str | None:
-    """把模型的 new_string 迁移到真实 old_string 上：wrong_old→right_old 是抄写纠正，wrong_old→new 是想做的修改。"""
+    """Transfer the model's new_string onto the real old_string: wrong_old->right_old is the copy correction, wrong_old->new is the intended edit."""
     res = merge3(wrong_old, right_old, new)
-    if res is None or res == right_old:   # 冲突，或迁移后变成空改动（分不清"抄错"和"想改"）→ 放弃
+    if res is None or res == right_old:   # conflict, or the transfer becomes a no-op (cannot tell "mis-copied" from "intended") -> give up
         return None
     return res
 
@@ -76,10 +76,10 @@ def transfer_new(wrong_old: str, new: str, right_old: str) -> str | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["train", "eval"], required=True)
-    ap.add_argument("--traces", nargs="+", required=True, help="collect/<arm> 目录（含 traces/）")
+    ap.add_argument("--traces", nargs="+", required=True, help="collect/<arm> directories (containing traces/)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--tokenizer", default=None, help="给了就用 prompt_tokens 校验重建（丢掉压缩过的状态）")
-    ap.add_argument("--exclude-tasks", default=None, help="逗号分隔的 collect.csv：这些题不进训练集（评测题）")
+    ap.add_argument("--tokenizer", default=None, help="if given, validate the reconstruction against prompt_tokens (drop compacted states)")
+    ap.add_argument("--exclude-tasks", default=None, help="comma-separated collect.csv files: these tasks stay out of the training set (eval tasks)")
     a = ap.parse_args()
 
     tok = None
@@ -115,7 +115,7 @@ def main() -> None:
                         continue
                     msgs = harness_messages(steps, i)
                     if tok is not None and s["prompt_tokens"]:
-                        if abs(ntok(msgs) - s["prompt_tokens"]) > 5:     # 压缩过 / 对不上
+                        if abs(ntok(msgs) - s["prompt_tokens"]) > 5:     # compacted / mismatched
                             st["skip_fidelity"] += 1
                             continue
                     meta = {"task": task, "arm": arm, "step": i, "repeat": s["repeat"]}
@@ -124,7 +124,7 @@ def main() -> None:
                         if not refs:
                             st["eval_skip_no_read"] += 1
                             continue
-                        # 到 `call:edit_file{` 为止的完整前缀（含模型当时那一步写的 reasoning）
+                        # the full prefix up to `call:edit_file{` (including the reasoning the model wrote at that step)
                         full = tok.apply_chat_template(msgs + [asst(s["text"], {"filepath": "", "new_string": "", "old_string": ""})],
                                                        tools=TOOLS, tokenize=False, enable_thinking=False)
                         k = full.rfind(FORCED)
@@ -132,13 +132,13 @@ def main() -> None:
                                              "orig_args": s["args"], "meta": meta}, ensure_ascii=False) + "\n")
                         st[f"eval_{'ok' if s['ok'] else 'fail'}"] += 1
                         continue
-                    # ---- train：找 chosen ----
+                    # ---- train: find chosen ----
                     wrong = s["args"]
                     chosen, how = None, None
                     la = s.get("later_ok_args")
                     if la and s.get("block"):
                         overlap = difflib.SequenceMatcher(None, la.get("old_string", ""), s["block"], autojunk=False).ratio()
-                        if overlap >= 0.6:   # 后来成功的那次必须改的是同一块（0.5 时混进了改别处的编辑）
+                        if overlap >= 0.6:   # the later success must edit the same block (0.5 let in edits elsewhere)
                             chosen, how = la, "later_ok"
                     if chosen is None and s.get("block") and s.get("ratio", 0) >= 0.9 and wrong.get("old_string") != s["block"]:
                         nn = transfer_new(wrong.get("old_string", ""), wrong.get("new_string", ""), s["block"])

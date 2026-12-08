@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""A7：单步 GRPO（只在"改代码这一步"上做强化学习，奖励全自动，不跑 agent、不跑测试）。
+"""A7: single-step GRPO (RL only on the "edit the code" step; fully automatic reward, no agent rollout, no tests).
 
-每道题 = a 类样本的上下文（已读过文件），模型生成一次 edit_file，num_generations 个采样互相比较；
-奖励 = finetune/eval/edit_reward.score（old_string 唯一命中 +1、改后可解析 +0.5、和正确答案相似度 +0.5×sim、
-完全一致 +0.5、没改东西 −0.5、格式坏 −1）。
+Each task = the context of an "a"-type sample (file already read); the model generates one edit_file and num_generations samples are compared;
+reward = finetune/eval/edit_reward.score (old_string matches uniquely +1, edited file parses +0.5, similarity to gold +0.5×sim,
+exact match +0.5, no change -0.5, malformed -1).
 
     python finetune/grpo/train_grpo_edit.py --base-model /root/autodl-tmp/models/e4b \
         --init-adapter /root/autodl-tmp/runs/a5_edit_sft --data data/sft_edit/grpo_train.jsonl \
         --out /root/autodl-tmp/runs/a7_grpo --max-steps 300
-- 默认 beta=0（不加 KL，DAPO/Dr.GRPO 的常见做法）：从 A5 adapter 继续训时，TRL 的"关掉 adapter"参考模型是底座而不是 A5，
-  加 KL 反而会把模型往底座拉。
-- --use-vllm 用 TRL 的 vLLM colocate 生成（快很多）；Gemma 4 / 新显卡兼容不了就去掉，退回 HF generate。
-- prompt 超过 --max-prompt-tokens 的题丢掉（8 个采样 × 长上下文，HF 生成很慢）。
+- Default beta=0 (no KL, common in DAPO/Dr.GRPO): when continuing from the A5 adapter, TRL's "adapter disabled" reference is the base model, not A5,
+  so a KL term would pull the model back toward the base.
+- --use-vllm generates with TRL's vLLM colocate mode (much faster); drop it if Gemma 4 / the GPU is incompatible and fall back to HF generate.
+- Tasks whose prompt exceeds --max-prompt-tokens are dropped (8 samples × long context makes HF generation very slow).
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from edit_reward import score  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-model", required=True)
-    ap.add_argument("--init-adapter", default=None, help="从这个 LoRA 继续训（A5）；不给就在底座上新建 r8 LoRA")
+    ap.add_argument("--init-adapter", default=None, help="continue training from this LoRA (A5); otherwise create a new r8 LoRA on the base")
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-steps", type=int, default=300)
@@ -42,7 +42,7 @@ def main() -> None:
     ap.add_argument("--beta", type=float, default=0.0)
     ap.add_argument("--save-steps", type=int, default=50)
     ap.add_argument("--use-vllm", action="store_true")
-    ap.add_argument("--dry-run", action="store_true", help="只渲染 prompt、给正确答案打分，不加载模型")
+    ap.add_argument("--dry-run", action="store_true", help="only render prompts and score the gold answers, without loading the model")
     a = ap.parse_args()
 
     from transformers import AutoTokenizer
@@ -55,7 +55,7 @@ def main() -> None:
             too_long += 1
             continue
         rows.append({"prompt": p, "src": r["src"], "path": r["path"], "gold_old": r["gold_old"], "gold_new": r["gold_new"]})
-    print(f"GRPO 题目 {len(rows)}（prompt 太长丢掉 {too_long}）")
+    print(f"GRPO tasks {len(rows)} (dropped {too_long} with prompts that are too long)")
 
     def edit_reward(prompts, completions, src, path, gold_old, gold_new, **kw):
         out = []
@@ -69,7 +69,7 @@ def main() -> None:
         print(r["prompt"][-1200:])
         gold = "<|tool_call>call:edit_file{" + ",".join(f'{k}:<|"|>{v}<|"|>' for k, v in
                                                        [("filepath", r["path"]), ("new_string", r["gold_new"]), ("old_string", r["gold_old"])]) + "}<tool_call|>"
-        print("正确答案的 reward:", edit_reward([r["prompt"]], [gold], [r["src"]], [r["path"]], [r["gold_old"]], [r["gold_new"]]))
+        print("reward of the gold answers:", edit_reward([r["prompt"]], [gold], [r["src"]], [r["path"]], [r["gold_old"]], [r["gold_new"]]))
         return
 
     import torch
@@ -94,7 +94,7 @@ def main() -> None:
     model.print_trainable_parameters()
     want = dict(output_dir=a.out, learning_rate=a.lr, max_steps=a.max_steps, beta=a.beta,
                 num_generations=a.num_generations, per_device_train_batch_size=a.num_generations,
-                # 一次前向 32 条 × 6k token 在第 2 步 OOM → 每次算一道题的 8 个采样，累积 prompts_per_step 次（有效 batch 不变）
+                # one forward pass of 32 × 6k tokens OOMed at step 2 -> compute the 8 samples of one task at a time, accumulated prompts_per_step times (same effective batch)
                 generation_batch_size=a.num_generations * a.prompts_per_step, gradient_accumulation_steps=a.prompts_per_step,
                 max_completion_length=a.max_completion, temperature=a.temperature, top_p=1.0,
                 gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False}, bf16=False,
@@ -103,7 +103,7 @@ def main() -> None:
                 use_vllm=a.use_vllm, vllm_mode="colocate", vllm_gpu_memory_utilization=0.35,
                 loss_type="dr_grpo", mask_truncated_completions=True)
     fields = {f.name for f in dataclasses.fields(GRPOConfig)}
-    print("GRPOConfig 不支持（已忽略）:", sorted(k for k in want if k not in fields))
+    print("not supported by GRPOConfig (ignored):", sorted(k for k in want if k not in fields))
     args = GRPOConfig(**{k: v for k, v in want.items() if k in fields})
     trainer = GRPOTrainer(model=model, args=args, reward_funcs=[edit_reward], train_dataset=Dataset.from_list(rows),
                           processing_class=tok)

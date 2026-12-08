@@ -1,16 +1,16 @@
-"""GRPO 的奖励函数骨架（设计见 finetune/grpo/README.md）。
+"""Skeleton of the multi-turn GRPO reward (design in finetune/grpo/README.md).
 
-一个 rollout = 在某个任务的沙箱里，让当前策略按 harness 的工具协议走完一整条轨迹，得到 patch。
-奖励 = 测试结果 + 行为塑形：
+One rollout = in a task's sandbox, the current policy follows the harness tool protocol for a full trajectory and produces a patch.
+Reward = test outcome + behavior shaping:
 
     r = 1.0 * resolved
-        - 0.1 * (tool_errors > 0)        # 工具调用格式错误
-        - 0.1 * (first_edit_call > 14)   # 编辑太晚
-        - 0.2 * touched_tests            # 改测试文件（比赛里直接判负）
-        - 0.05 * max(0, minutes - 5.5)   # 超出 Kaggle 每题约 5.5 min 的预算
+        - 0.1 * (tool_errors > 0)        # malformed tool calls
+        - 0.1 * (first_edit_call > 14)   # first edit too late
+        - 0.2 * touched_tests            # edited test files (penalized by the competition)
+        - 0.05 * max(0, minutes - 5.5)   # over the ~5.5 min per-task Kaggle budget
 
-TODO：真正的 rollout 需要（1）vLLM 服务当前 LoRA 权重并能热更新，（2）swegemma 沙箱并行执行，
-（3）TRL GRPOTrainer 的多轮 / 环境接口。Colab 单卡上只对 E2B/E4B、短预算（≤12 次调用）现实。
+TODO: a real rollout needs (1) vLLM serving the current LoRA weights with hot reload, (2) parallel swegemma sandboxes,
+(3) a multi-turn / environment interface for TRL GRPOTrainer. On a single Colab GPU this is realistic only for E2B/E4B with short budgets (<=12 calls).
 """
 from __future__ import annotations
 
@@ -33,5 +33,5 @@ def shaped_reward(traj: dict) -> float:
 
 
 def rollout(task, policy_endpoint: str, bundle_dir: str) -> dict:
-    """在沙箱里跑一条轨迹并返回规范化轨迹。可复用 eval/run_local_eval.py 的 Evaluator 逻辑。"""
-    raise NotImplementedError("GRPO rollout 尚未实现：先完成 SFT，并确认 SFT 在本地评测上有效")
+    """Run one trajectory in the sandbox and return the normalized trajectory. Can reuse the Evaluator logic from eval/run_local_eval.py."""
+    raise NotImplementedError("GRPO rollout not implemented yet: finish SFT first and confirm it helps in local evaluation")
